@@ -313,6 +313,11 @@ export const products = pgTable(
       .notNull()
       .default(sql`'{}'::text[]`),
     allergenNote: text("allergen_note").notNull().default(""),
+    /**
+     * „Хранителни оцветители одобрени за употреба в ЕС“ — a characteristic
+     * shown under the allergens, not an allergen itself (migration 0007).
+     */
+    hasFoodColourings: boolean("has_food_colourings").notNull().default(false),
 
     shippingAllowed: boolean("shipping_allowed").notNull().default(false),
     pickupAllowed: boolean("pickup_allowed").notNull().default(true),
@@ -532,6 +537,22 @@ export const orders = pgTable(
     estimatedPriceCents: integer("estimated_price_cents"),
     priceIsEstimate: boolean("price_is_estimate").notNull().default(true),
 
+    /*
+     * Cart totals as the server computed them at submission (migration 0007).
+     * Null on orders that predate the cart; those keep estimatedPriceCents.
+     * A later edit of a product, category or promo never rewrites them.
+     */
+    subtotalCents: integer("subtotal_cents"),
+    discountCents: integer("discount_cents").notNull().default(0),
+    totalCents: integer("total_cents"),
+    promoCode: text("promo_code"),
+    promoPercent: integer("promo_percent"),
+    promoEligibleCents: integer("promo_eligible_cents"),
+    /** Some line has no fixed price and is quoted by the owner. */
+    hasUnpricedItems: boolean("has_unpriced_items").notNull().default(false),
+    /** Sent by the checkout once per attempt; a resubmit returns the same order. */
+    idempotencyKey: text("idempotency_key"),
+
     /* Shipping details, supplied by the customer and correctable by admin. */
     shipRecipientName: text("ship_recipient_name"),
     shipRecipientPhone: text("ship_recipient_phone"),
@@ -572,11 +593,76 @@ export const orders = pgTable(
   (t) => [
     uniqueIndex("orders_number_key").on(t.orderNumber),
     uniqueIndex("orders_qr_token_key").on(t.qrToken),
+    uniqueIndex("orders_idempotency_key").on(t.idempotencyKey),
     index("orders_status_idx").on(t.status),
     index("orders_created_idx").on(t.createdAt),
     index("orders_fulfillment_idx").on(t.fulfillmentDate),
   ],
 );
+
+/** One option the customer chose for a cart line, as shown to people. */
+export type OrderItemOption = { label: string; value: string };
+
+/**
+ * The lines of a cart order. Every label and price is copied in at submission,
+ * so the row reads the same after the product is renamed, repriced or deleted.
+ */
+export const orderItems = pgTable(
+  "order_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    position: integer("position").notNull().default(0),
+    productId: uuid("product_id").references(() => products.id, {
+      onDelete: "set null",
+    }),
+    productName: text("product_name").notNull(),
+    productSlug: text("product_slug").notNull().default(""),
+    categoryId: uuid("category_id"),
+    categoryName: text("category_name").notNull().default(""),
+    imagePath: text("image_path"),
+    portions: text("portions"),
+    options: jsonb("options").$type<OrderItemOption[]>().notNull().default([]),
+    quantity: integer("quantity").notNull(),
+    /** Null = price after agreement; never stored as 0. */
+    unitPriceCents: integer("unit_price_cents"),
+    lineTotalCents: integer("line_total_cents"),
+    promoEligible: boolean("promo_eligible").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("order_items_order_idx").on(t.orderId),
+    index("order_items_product_idx").on(t.productId),
+  ],
+);
+
+/**
+ * Promo codes. Eligibility is by category id, resolved once when the code was
+ * created (migration 0007), never by matching product or category names.
+ * `endsAt` is exclusive.
+ */
+export const promoCodes = pgTable("promo_codes", {
+  code: text("code").primaryKey(),
+  percent: integer("percent").notNull(),
+  label: text("label").notNull().default(""),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+  categoryIds: uuid("category_ids")
+    .array()
+    .notNull()
+    .default(sql`'{}'::uuid[]`),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 
 export const orderAttachments = pgTable(
   "order_attachments",
@@ -771,10 +857,18 @@ export const ordersRelations = relations(orders, ({ one, many }) => ({
     references: [dessertTypes.id],
   }),
   attachments: many(orderAttachments),
+  items: many(orderItems),
   history: many(orderStatusHistory),
   notes: many(orderNotes),
   emails: many(orderEmails),
   shipments: many(econtShipments),
+}));
+
+export const orderItemsRelations = relations(orderItems, ({ one }) => ({
+  order: one(orders, {
+    fields: [orderItems.orderId],
+    references: [orders.id],
+  }),
 }));
 
 export const orderAttachmentsRelations = relations(

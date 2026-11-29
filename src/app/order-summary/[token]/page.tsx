@@ -5,7 +5,8 @@ import { AlertTriangle, ArrowUp, Package } from "lucide-react";
 import { readSnapshot, snapshotTitle } from "@/features/orders/snapshot";
 import { formatDate } from "@/lib/format";
 import { FULFILLMENT_SHORT } from "@/lib/labels";
-import { getOrderByQrToken } from "@/server/queries/orders";
+import { getOrderByQrToken, getOrderItems } from "@/server/queries/orders";
+import { orderItemsView } from "@/features/orders/view";
 import { getSettings } from "@/server/queries/settings";
 
 export const dynamic = "force-dynamic";
@@ -30,9 +31,17 @@ export default async function OrderSummaryPage({ params }: Params) {
 
   if (!order) notFound();
 
-  const [settings] = await Promise.all([getSettings()]);
+  const [settings, items] = await Promise.all([
+    getSettings(),
+    getOrderItems(order.id),
+  ]);
   const snapshot = readSnapshot(order.snapshot);
-  const title = snapshotTitle(snapshot);
+  const title =
+    items.length > 0
+      ? orderItemsView(order, items)
+          .map((item) => `${item.quantity} × ${item.name}`)
+          .join("; ")
+      : snapshotTitle(snapshot);
 
   const dimensions =
     order.shippingLengthCm && order.shippingWidthCm && order.shippingHeightCm

@@ -55,13 +55,44 @@ export const ALLERGENS = [
     label: "Мекотели и продукти от тях",
     legacy: [],
   },
-  {
-    code: "food_colourings",
-    number: 15,
-    label: "Хранителни оцветители одобрени за употреба в ЕС",
-    legacy: [],
-  },
 ] as const;
+
+/**
+ * Food colourings are a product characteristic (`products.hasFoodColourings`),
+ * not an allergen: no number, not in the list above. Until 29.11.2026 they were
+ * allergen 15 under the code below, which migration 0007 and `db:seed` move to
+ * the flag.
+ */
+export const FOOD_COLOURINGS_NOTICE =
+  "Хранителни оцветители одобрени за употреба в ЕС.";
+
+const FOOD_COLOURINGS_STORED_VALUES = [
+  "food_colourings",
+  "Хранителни оцветители одобрени за употреба в ЕС",
+];
+
+/**
+ * Splits the old allergen-15 value out of a stored allergen list. Running it
+ * on its own output changes nothing.
+ */
+export function extractFoodColourings(values: readonly string[]): {
+  allergens: string[];
+  hadFoodColourings: boolean;
+} {
+  const wanted = new Set(
+    FOOD_COLOURINGS_STORED_VALUES.map((value) => value.toLocaleLowerCase("bg")),
+  );
+  const allergens: string[] = [];
+  let hadFoodColourings = false;
+  for (const value of values) {
+    if (wanted.has(value.trim().toLocaleLowerCase("bg"))) {
+      hadFoodColourings = true;
+    } else {
+      allergens.push(value);
+    }
+  }
+  return { allergens, hadFoodColourings };
+}
 
 export type Allergen = (typeof ALLERGENS)[number];
 export type AllergenCode = Allergen["code"];

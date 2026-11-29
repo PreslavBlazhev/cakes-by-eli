@@ -13,6 +13,7 @@ import {
 
 import { ConfirmAction } from "@/components/admin/ActionForm";
 import { CopyButton } from "@/components/admin/CopyButton";
+import { OrderItemsSummary } from "@/components/admin/OrderItemsSummary";
 import { OrderPreview } from "@/components/admin/OrderPreview";
 import { Card, DefinitionList, PageHeader, StatusBadge } from "@/components/admin/ui";
 import { Badge } from "@/components/ui/primitives";
@@ -22,6 +23,7 @@ import { ShippingForm } from "./ShippingForm";
 import { StatusControl } from "./StatusControl";
 import type { ConfigState } from "@/features/configurator/types";
 import { readSnapshot, snapshotTitle } from "@/features/orders/snapshot";
+import { orderItemsView, orderPricingView } from "@/features/orders/view";
 import { econtEnvironment } from "@/lib/econt/client";
 import { econtReadiness } from "@/lib/econt/readiness";
 import { env } from "@/lib/env";
@@ -29,7 +31,6 @@ import {
   formatBytes,
   formatDate,
   formatDateTime,
-  formatPriceOrPending,
 } from "@/lib/format";
 import {
   FULFILLMENT_LABELS,
@@ -56,9 +57,12 @@ export default async function AdminOrderPage({ params }: Params) {
   const data = await getOrder(id);
   if (!data) notFound();
 
-  const { order, attachments, history, notes, emails, shipments } = data;
+  const { order, attachments, history, notes, emails, shipments, items } = data;
   const snapshot = readSnapshot(order.snapshot);
   const title = snapshotTitle(snapshot);
+  const itemViews = orderItemsView(order, items);
+  const pricing = orderPricingView(order);
+  const isCart = items.length > 0 || Boolean(snapshot?.items?.length);
 
   const dessert = order.dessertTypeId
     ? await getDessertConfigById(order.dessertTypeId, { activeOnly: false })
@@ -183,9 +187,16 @@ export default async function AdminOrderPage({ params }: Params) {
           <Card title="Заявка">
             <DefinitionList
               items={[
-                { label: "Тип поръчка", value: ORDER_TYPE_LABELS[order.orderType] },
-                { label: "Десерт", value: title },
-                { label: "Количество", value: String(order.quantity) },
+                {
+                  label: "Тип поръчка",
+                  value: isCart
+                    ? `${ORDER_TYPE_LABELS[order.orderType]} · количка`
+                    : ORDER_TYPE_LABELS[order.orderType],
+                },
+                {
+                  label: isCart ? "Брой артикули" : "Количество",
+                  value: String(order.quantity),
+                },
                 {
                   label: "Желана дата",
                   value: formatDate(order.fulfillmentDate),
@@ -195,12 +206,15 @@ export default async function AdminOrderPage({ params }: Params) {
                   label: "Получаване",
                   value: FULFILLMENT_LABELS[order.fulfillmentMethod],
                 },
-                {
-                  label: "Ориентировъчна цена",
-                  value: formatPriceOrPending(order.estimatedPriceCents),
-                },
               ]}
             />
+
+            <div className="mt-5 border-t border-line pt-4">
+              <p className="mb-3 text-[0.74rem] font-extrabold uppercase tracking-[0.1em] text-ink-faint">
+                {isCart ? "Поръчани продукти" : "Поръчано"}
+              </p>
+              <OrderItemsSummary items={itemViews} pricing={pricing} />
+            </div>
 
             {order.notes ? (
               <div className="mt-4 rounded-[var(--radius-sm)] bg-surface-sunk px-4 py-3">
@@ -224,8 +238,29 @@ export default async function AdminOrderPage({ params }: Params) {
                 <p className="text-[1.05rem] font-bold">
                   {formatDate(order.fulfillmentDate)}
                 </p>
-                <p className="mt-2 text-[1.05rem]">{title}</p>
-                {order.quantity > 1 ? <p>Количество: {order.quantity}</p> : null}
+                {isCart ? (
+                  <ul className="mt-2 space-y-1">
+                    {itemViews.map((item, index) => (
+                      <li key={index} className="text-[1.05rem]">
+                        <span className="font-bold">{item.quantity} ×</span>{" "}
+                        {item.name}
+                        {item.portions ? (
+                          <span className="text-ink-faint"> · {item.portions}</span>
+                        ) : null}
+                        {item.options.map((option) => (
+                          <span key={option.label} className="block pl-6 text-[0.9rem]">
+                            {option.label}: {option.value}
+                          </span>
+                        ))}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <>
+                    <p className="mt-2 text-[1.05rem]">{title}</p>
+                    {order.quantity > 1 ? <p>Количество: {order.quantity}</p> : null}
+                  </>
+                )}
 
                 {snapshot?.lines.length ? (
                   <dl className="mt-3 space-y-1">

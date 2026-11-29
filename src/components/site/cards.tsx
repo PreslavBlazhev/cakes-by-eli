@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/primitives";
+import { AddToCartButton } from "@/features/cart/AddToCartButton";
 import { cn } from "@/lib/cn";
 import { formatPrice } from "@/lib/format";
 import { AVAILABILITY_LABELS } from "@/lib/labels";
@@ -195,12 +196,19 @@ export function ProductCard({
             </span>
           ) : (
             <>
-              <Link
-                href={`/order?product=${product.id}`}
-                className="link-underline font-bold text-rose-dark"
-              >
-                Поръчай
-              </Link>
+              <AddToCartButton
+                variant="link"
+                product={{
+                  id: product.id,
+                  name: product.name,
+                  slug: product.slug,
+                  categorySlug: product.category.slug,
+                  imagePath: image?.path ?? null,
+                  portions: product.portions,
+                  basePriceCents: product.basePriceCents,
+                }}
+                className="tracking-[0.16em]"
+              />
               {product.isCustomizable && product.dessertTypeId ? (
                 <Link
                   href={`/order?mode=custom&dessert=${product.dessertTypeId}`}

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Phone } from "lucide-react";
 
 import { ButtonLink } from "@/components/ui/Button";
+import { CartLink } from "@/features/cart/CartLink";
 import { cn } from "@/lib/cn";
 
 const NAV = [
@@ -128,13 +129,16 @@ export function Header({
               </a>
             ) : null}
 
+            <CartLink />
+
             <ButtonLink href="/order" variant="rose" size="sm">
               Поръчай
             </ButtonLink>
           </div>
 
           {/* ------------------------------------------ Mobile trigger */}
-          <div className="flex items-center gap-3 lg:hidden">
+          <div className="flex items-center gap-2.5 lg:hidden">
+            <CartLink onNavigate={() => setOpen(false)} />
             <ButtonLink href="/order" variant="rose" size="sm">
               Поръчай
             </ButtonLink>

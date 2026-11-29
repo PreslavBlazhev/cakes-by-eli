@@ -3,9 +3,11 @@ import { notFound, redirect } from "next/navigation";
 import QRCode from "qrcode";
 
 import { PrintTrigger } from "./PrintTrigger";
+import { OrderItemsSummary } from "@/components/admin/OrderItemsSummary";
+import { orderItemsView, orderPricingView } from "@/features/orders/view";
 import { readSnapshot, snapshotTitle } from "@/features/orders/snapshot";
 import { env } from "@/lib/env";
-import { formatDate, formatDateTime, formatPriceOrPending } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import {
   FULFILLMENT_LABELS,
   ORDER_STATUS_LABELS,
@@ -52,7 +54,9 @@ export default async function PrintOrderPage({ params }: Params) {
   if (!data) notFound();
 
   const settings = await getSettings();
-  const { order, attachments, notes } = data;
+  const { order, attachments, notes, items } = data;
+  const itemViews = orderItemsView(order, items);
+  const isCart = items.length > 0;
   const snapshot = readSnapshot(order.snapshot);
   const title = snapshotTitle(snapshot);
 
@@ -115,10 +119,14 @@ export default async function PrintOrderPage({ params }: Params) {
         <h2 className="text-[0.72rem] font-bold uppercase tracking-[0.16em]">
           За изработка
         </h2>
-        <p className="mt-2 text-[1.5rem] font-bold">{title}</p>
-        {order.quantity > 1 ? (
-          <p className="text-[1.05rem]">Количество: {order.quantity}</p>
-        ) : null}
+        {isCart ? null : (
+          <>
+            <p className="mt-2 text-[1.5rem] font-bold">{title}</p>
+            {order.quantity > 1 ? (
+              <p className="text-[1.05rem]">Количество: {order.quantity}</p>
+            ) : null}
+          </>
+        )}
 
         {snapshot?.lines.length ? (
           <table className="mt-4 w-full border-collapse text-[1rem]">
@@ -138,9 +146,13 @@ export default async function PrintOrderPage({ params }: Params) {
           </table>
         ) : null}
 
-        <p className="mt-4 text-[0.95rem]">
-          Ориентировъчна цена: {formatPriceOrPending(order.estimatedPriceCents)}
-        </p>
+        <div className="mt-4">
+          <OrderItemsSummary
+            items={itemViews}
+            pricing={orderPricingView(order)}
+            tone="print"
+          />
+        </div>
       </section>
 
       {order.notes ? (

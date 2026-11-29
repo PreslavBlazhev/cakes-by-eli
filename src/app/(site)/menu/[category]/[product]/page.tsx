@@ -1,13 +1,19 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { Info, Package, Truck } from "lucide-react";
+import { CircleAlert, Info, Package, Truck } from "lucide-react";
 
 import { ProductCard } from "@/components/site/cards";
 import { ButtonLink } from "@/components/ui/Button";
 import { Badge, Container, Label, Section } from "@/components/ui/primitives";
 import { RichText } from "@/components/ui/RichText";
-import { formatAllergen, selectedAllergens } from "@/lib/allergens";
+import { AddToCartButton } from "@/features/cart/AddToCartButton";
+import {
+  extractFoodColourings,
+  FOOD_COLOURINGS_NOTICE,
+  formatAllergen,
+  selectedAllergens,
+} from "@/lib/allergens";
 import { cn } from "@/lib/cn";
 import { formatPrice, formatWeightGrams } from "@/lib/format";
 import { AVAILABILITY_LABELS, ORDERABLE_AVAILABILITY } from "@/lib/labels";
@@ -64,6 +70,9 @@ export default async function ProductPage({ params }: Params) {
   const orderable = ORDERABLE_AVAILABILITY.includes(product.availability);
   const [lead, ...secondary] = product.images;
   const allergens = selectedAllergens(product.allergens);
+  const hasFoodColourings =
+    product.hasFoodColourings ||
+    extractFoodColourings(product.allergens).hadFoodColourings;
 
   return (
     <>
@@ -212,18 +221,45 @@ export default async function ProductPage({ params }: Params) {
                 {product.ingredients ? (
                   <SpecRow term="Състав" value={product.ingredients} />
                 ) : null}
-                {allergens.length > 0 ? (
+                {allergens.length > 0 || hasFoodColourings ? (
                   <div className="border-b border-line py-4">
-                    <dt className="text-[0.94rem] font-bold text-ink">
-                      Алергени:
-                    </dt>
-                    <dd className="mt-2 text-[0.94rem] leading-relaxed text-ink-soft">
-                      <ul>
-                        {allergens.map((allergen) => (
-                          <li key={allergen.code}>{formatAllergen(allergen)}</li>
-                        ))}
-                      </ul>
-                    </dd>
+                    {allergens.length > 0 ? (
+                      <>
+                        <dt className="text-[0.94rem] font-bold text-ink">
+                          Алергени:
+                        </dt>
+                        <dd className="mt-2 text-[0.94rem] leading-relaxed text-ink-soft">
+                          <ul>
+                            {allergens.map((allergen) => (
+                              <li key={allergen.code}>
+                                {formatAllergen(allergen)}
+                              </li>
+                            ))}
+                          </ul>
+                        </dd>
+                      </>
+                    ) : null}
+                    {/* Not an allergen: its own unnumbered line under the
+                        list, set off by a hairline when the list is there. */}
+                    {hasFoodColourings ? (
+                      <dt className="sr-only">Хранителни оцветители</dt>
+                    ) : null}
+                    {hasFoodColourings ? (
+                      <dd
+                        className={cn(
+                          "flex items-start gap-2.5 text-[0.94rem] leading-relaxed text-ink-soft",
+                          allergens.length > 0 &&
+                            "mt-4 border-t border-dashed border-line pt-4",
+                        )}
+                      >
+                        <CircleAlert
+                          size={17}
+                          aria-hidden="true"
+                          className="mt-[0.2rem] flex-none text-rose-dark"
+                        />
+                        <span>{FOOD_COLOURINGS_NOTICE}</span>
+                      </dd>
+                    ) : null}
                   </div>
                 ) : null}
               </dl>
@@ -253,13 +289,17 @@ export default async function ProductPage({ params }: Params) {
               <div className="mt-11 flex flex-wrap gap-3">
                 {orderable ? (
                   <>
-                    <ButtonLink
-                      href={`/order?product=${product.id}`}
-                      variant="rose"
-                      size="lg"
-                    >
-                      Поръчай този продукт
-                    </ButtonLink>
+                    <AddToCartButton
+                      product={{
+                        id: product.id,
+                        name: product.name,
+                        slug: product.slug,
+                        categorySlug: product.category.slug,
+                        imagePath: lead?.path ?? null,
+                        portions: product.portions,
+                        basePriceCents: product.basePriceCents,
+                      }}
+                    />
                     {product.isCustomizable && product.dessertTypeId ? (
                       <ButtonLink
                         href={`/order?mode=custom&dessert=${product.dessertTypeId}`}

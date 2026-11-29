@@ -43,6 +43,7 @@ export default async function NewProductPage() {
           ingredients: "",
           allergens: [],
           allergenNote: "",
+          hasFoodColourings: false,
           shippingAllowed: false,
           pickupAllowed: true,
           shipWeightKg: "",

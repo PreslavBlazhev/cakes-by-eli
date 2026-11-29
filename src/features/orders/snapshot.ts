@@ -7,8 +7,37 @@ import type { SummaryLine } from "@/features/configurator/types";
  * submission time. Renaming „Шоколадов крем“ in the admin panel a year later
  * must not silently rewrite what an old order said.
  */
+export type OrderSnapshotItem = {
+  productId: string;
+  name: string;
+  slug: string;
+  categoryId: string;
+  categoryName: string;
+  portions: string | null;
+  options: { label: string; value: string }[];
+  quantity: number;
+  unitPriceCents: number | null;
+  lineTotalCents: number | null;
+  promoEligible: boolean;
+};
+
+export type OrderSnapshotPricing = {
+  subtotalCents: number;
+  discountCents: number;
+  feesCents: number;
+  totalCents: number;
+  hasUnpricedItems: boolean;
+  promo: {
+    code: string;
+    percent: number;
+    label: string;
+    eligibleCents: number;
+  } | null;
+};
+
 export type OrderSnapshot = {
-  version: 1;
+  /** 1 = one product or one custom dessert; 2 = a cart with `items`. */
+  version: 1 | 2;
   kind: "CATALOG" | "CUSTOM";
   createdAtIso: string;
 
@@ -36,7 +65,29 @@ export type OrderSnapshot = {
   quantity: number;
   estimatedPriceCents: number | null;
   priceIsEstimate: boolean;
+
+  /** Cart orders only (version 2). */
+  items?: OrderSnapshotItem[];
+  pricing?: OrderSnapshotPricing;
 };
+
+export function buildCartSnapshot(input: {
+  items: OrderSnapshotItem[];
+  pricing: OrderSnapshotPricing;
+}): OrderSnapshot {
+  const quantity = input.items.reduce((sum, item) => sum + item.quantity, 0);
+  return {
+    version: 2,
+    kind: "CATALOG",
+    createdAtIso: new Date().toISOString(),
+    lines: [],
+    items: input.items,
+    pricing: input.pricing,
+    quantity,
+    estimatedPriceCents: input.pricing.totalCents,
+    priceIsEstimate: input.pricing.hasUnpricedItems,
+  };
+}
 
 export function buildCustomSnapshot(input: {
   dessert: {
@@ -118,6 +169,12 @@ export function readSnapshot(value: unknown): OrderSnapshot | null {
 /** What the order is "of", for tables and e-mail subjects. */
 export function snapshotTitle(snapshot: OrderSnapshot | null): string {
   if (!snapshot) return "Поръчка";
+  if (snapshot.items?.length) {
+    const [first, ...rest] = snapshot.items;
+    return rest.length > 0
+      ? `${first.name} + още ${rest.length} ${rest.length === 1 ? "продукт" : "продукта"}`
+      : first.name;
+  }
   if (snapshot.kind === "CATALOG") return snapshot.product?.name ?? "Продукт";
   return snapshot.dessert?.name ?? "Персонален десерт";
 }

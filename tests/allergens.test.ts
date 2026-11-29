@@ -3,15 +3,17 @@ import { describe, expect, it } from "vitest";
 import {
   ALLERGENS,
   canonicalStoredAllergens,
+  extractFoodColourings,
+  FOOD_COLOURINGS_NOTICE,
   formatAllergen,
   normalizeAllergens,
   selectedAllergens,
 } from "@/lib/allergens";
 
 describe("allergen list", () => {
-  it("is the fourteen EU positions plus food colourings, numbered without gaps", () => {
+  it("is the fourteen EU positions, numbered without gaps", () => {
     expect(ALLERGENS.map((allergen) => allergen.number)).toEqual(
-      Array.from({ length: 15 }, (_, index) => index + 1),
+      Array.from({ length: 14 }, (_, index) => index + 1),
     );
     expect(ALLERGENS.map(formatAllergen)).toEqual([
       "1. Зърнени култури, съдържащи глутен",
@@ -28,8 +30,42 @@ describe("allergen list", () => {
       "12. Серен диоксид и сулфити",
       "13. Лупина и продукти от нея",
       "14. Мекотели и продукти от тях",
-      "15. Хранителни оцветители одобрени за употреба в ЕС",
     ]);
+  });
+
+  it("no longer offers food colourings as an allergen", () => {
+    expect(ALLERGENS.some((allergen) => allergen.label.includes("оцветители"))).toBe(false);
+    expect(normalizeAllergens(["food_colourings", "milk"])).toEqual(["milk"]);
+  });
+});
+
+describe("food colourings as a product characteristic", () => {
+  it("splits the old allergen-15 value out and keeps the others in order", () => {
+    expect(extractFoodColourings(["milk", "food_colourings", "gluten"])).toEqual({
+      allergens: ["milk", "gluten"],
+      hadFoodColourings: true,
+    });
+    expect(
+      extractFoodColourings([" Хранителни оцветители одобрени за употреба в ЕС "]),
+    ).toEqual({ allergens: [], hadFoodColourings: true });
+  });
+
+  it("changes nothing for a product without it, and nothing on a second run", () => {
+    expect(extractFoodColourings(["milk"])).toEqual({
+      allergens: ["milk"],
+      hadFoodColourings: false,
+    });
+    const once = extractFoodColourings(["food_colourings", "eggs"]).allergens;
+    expect(extractFoodColourings(once)).toEqual({
+      allergens: ["eggs"],
+      hadFoodColourings: false,
+    });
+  });
+
+  it("has the public wording, unnumbered", () => {
+    expect(FOOD_COLOURINGS_NOTICE).toBe(
+      "Хранителни оцветители одобрени за употреба в ЕС.",
+    );
   });
 
   it("has unique codes", () => {

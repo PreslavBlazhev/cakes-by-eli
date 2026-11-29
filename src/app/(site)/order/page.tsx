@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/site/PageHeader";
 import { OrderFlow } from "@/features/order/OrderFlow";
@@ -46,6 +47,12 @@ type SearchParams = {
 
 export default async function OrderPage({ searchParams }: SearchParams) {
   const params = await searchParams;
+
+  // Ready-made products are ordered through the cart now. Old „Поръчай“ links
+  // (?product=<id>) add the product there instead of opening a one-product form.
+  if (params.product && params.mode !== "custom" && !params.dessert) {
+    redirect(`/cart?add=${encodeURIComponent(params.product)}`);
+  }
 
   const [settings, products, categories, dessertList, exceptions] =
     await Promise.all([
@@ -146,7 +153,7 @@ export default async function OrderPage({ searchParams }: SearchParams) {
             <em className="display-italic">си представяте.</em>
           </>
         }
-        intro="Изберете готов продукт от менюто или създайте свой десерт стъпка по стъпка — с жива визуализация на всеки избор."
+        intro="Добавете готови продукти в количката или създайте свой десерт стъпка по стъпка — с жива визуализация на всеки избор."
       />
 
       <div className="pb-24">
