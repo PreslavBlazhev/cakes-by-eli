@@ -21,15 +21,33 @@ import {
 } from "@/server/admin/catalog";
 import { formatPrice } from "@/lib/format";
 import { AVAILABILITY_LABELS } from "@/lib/labels";
-import { listAdminProducts } from "@/server/queries/catalog";
+import {
+  filterProducts,
+  productFiltersQuery,
+  readProductFilters,
+} from "@/lib/product-filters";
+import { listAdminProducts, listAllCategories } from "@/server/queries/catalog";
+import { ProductFilters } from "./ProductFilters";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Продукти" };
 
-export default async function AdminProductsPage() {
-  const products = await listAdminProducts();
-  const demoCount = products.filter((product) => product.isDemo).length;
+type Props = {
+  searchParams: Promise<{ q?: string | string[]; category?: string | string[] }>;
+};
+
+export default async function AdminProductsPage({ searchParams }: Props) {
+  const [allProducts, categories, params] = await Promise.all([
+    listAdminProducts(),
+    listAllCategories(),
+    searchParams,
+  ]);
+  const filters = readProductFilters(params);
+  const products = filterProducts(allProducts, filters);
+  const backQuery = productFiltersQuery(filters);
+  const demoCount = allProducts.filter((product) => product.isDemo).length;
+  const categoryName = categories.find((c) => c.id === filters.category)?.name;
 
   return (
     <>
@@ -67,8 +85,38 @@ export default async function AdminProductsPage() {
         </DemoNotice>
       ) : null}
 
+      {allProducts.length > 0 ? (
+        <ProductFilters
+          // Remount when the URL changes from outside (back/forward).
+          key={backQuery}
+          initial={filters}
+          categories={categories.map((c) => ({ id: c.id, name: c.name }))}
+          total={allProducts.length}
+          shown={products.length}
+        />
+      ) : null}
+
       <Card padded={false}>
-        {products.length === 0 ? (
+        {allProducts.length > 0 && products.length === 0 ? (
+          <div className="p-5">
+            <AdminEmpty
+              title="Няма намерени продукти."
+              description={`${
+                filters.q.trim()
+                  ? `Нищо не съвпада с „${filters.q.trim()}“${categoryName ? ` в категория „${categoryName}“` : ""}.`
+                  : `В категория „${categoryName ?? ""}“ няма продукти.`
+              } Променете търсенето или изчистете филтрите.`}
+              action={
+                <Link
+                  href="/admin/products"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-[3px] border border-line bg-paper px-4 text-[0.86rem] font-semibold hover:border-ink"
+                >
+                  Изчисти филтрите
+                </Link>
+              }
+            />
+          </div>
+        ) : products.length === 0 ? (
           <div className="p-5">
             <AdminEmpty
               title="Няма продукти."
@@ -117,7 +165,11 @@ export default async function AdminProductsPage() {
                 </Td>
                 <Td>
                   <Link
-                    href={`/admin/products/${product.id}`}
+                    href={
+                      backQuery
+                        ? `/admin/products/${product.id}?back=${encodeURIComponent(backQuery)}`
+                        : `/admin/products/${product.id}`
+                    }
                     className="font-bold text-rose-dark hover:underline"
                   >
                     {product.name}

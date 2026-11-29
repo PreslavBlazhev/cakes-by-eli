@@ -3,9 +3,10 @@ import { notFound } from "next/navigation";
 import { ExternalLink } from "lucide-react";
 
 import { PageHeader } from "@/components/admin/ui";
+import { productFiltersQuery, readProductFilters } from "@/lib/product-filters";
 import { ProductForm } from "../ProductForm";
 import { Badge } from "@/components/ui/primitives";
-import { normalizeAllergens } from "@/lib/allergens";
+import { extractFoodColourings, normalizeAllergens } from "@/lib/allergens";
 import {
   getAdminProduct,
   listAllCategories,
@@ -15,7 +16,20 @@ import { listImageLibrary } from "@/server/queries/gallery";
 
 export const dynamic = "force-dynamic";
 
-type Params = { params: Promise<{ id: string }> };
+type Params = {
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<{ back?: string | string[] }>;
+};
+
+/** Back to the list with the search and category it was opened from. */
+function backHref(back: string | string[] | undefined): string {
+  const raw = Array.isArray(back) ? back[0] : back;
+  if (!raw) return "/admin/products";
+  const query = productFiltersQuery(
+    readProductFilters(Object.fromEntries(new URLSearchParams(raw))),
+  );
+  return query ? `/admin/products?${query}` : "/admin/products";
+}
 
 export async function generateMetadata({ params }: Params) {
   const { id } = await params;
@@ -23,8 +37,9 @@ export async function generateMetadata({ params }: Params) {
   return { title: product?.name ?? "Продукт" };
 }
 
-export default async function EditProductPage({ params }: Params) {
+export default async function EditProductPage({ params, searchParams }: Params) {
   const { id } = await params;
+  const back = backHref((await searchParams)?.back);
 
   const [product, categories, dessertTypes, imageLibrary] = await Promise.all([
     getAdminProduct(id),
@@ -38,7 +53,7 @@ export default async function EditProductPage({ params }: Params) {
   return (
     <>
       <PageHeader
-        breadcrumb={{ href: "/admin/products", label: "Всички продукти" }}
+        breadcrumb={{ href: back, label: "Всички продукти" }}
         title={product.name}
         description={`/menu/${product.category.slug}/${product.slug}`}
         actions={
@@ -85,6 +100,10 @@ export default async function EditProductPage({ params }: Params) {
           ingredients: product.ingredients,
           allergens: normalizeAllergens(product.allergens),
           allergenNote: product.allergenNote,
+          // The old allergen-15 value counts too, until db:seed has moved it.
+          hasFoodColourings:
+            product.hasFoodColourings ||
+            extractFoodColourings(product.allergens).hadFoodColourings,
           shippingAllowed: product.shippingAllowed,
           pickupAllowed: product.pickupAllowed,
           shipWeightKg: product.shipWeightKg ?? "",

@@ -17,6 +17,7 @@ import {
   econtShipments,
   orderAttachments,
   orderEmails,
+  orderItems,
   orderNotes,
   orders,
   orderStatusHistory,
@@ -116,7 +117,7 @@ export async function getOrder(id: string) {
   const order = rows[0];
   if (!order) return null;
 
-  const [attachments, history, notes, emails, shipments] = await Promise.all([
+  const [attachments, history, notes, emails, shipments, items] = await Promise.all([
     db
       .select()
       .from(orderAttachments)
@@ -142,9 +143,19 @@ export async function getOrder(id: string) {
       .from(econtShipments)
       .where(eq(econtShipments.orderId, id))
       .orderBy(desc(econtShipments.createdAt)),
+    getOrderItems(id),
   ]);
 
-  return { order, attachments, history, notes, emails, shipments };
+  return { order, attachments, history, notes, emails, shipments, items };
+}
+
+/** The lines of a cart order; empty for orders from before the cart. */
+export async function getOrderItems(orderId: string) {
+  return db
+    .select()
+    .from(orderItems)
+    .where(eq(orderItems.orderId, orderId))
+    .orderBy(asc(orderItems.position));
 }
 
 export async function getOrderByQrToken(token: string) {

@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CheckCircle2, Loader2, Phone } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Loader2, Phone, ShoppingBag } from "lucide-react";
 
 import { Button, ButtonLink } from "@/components/ui/Button";
 import {
@@ -35,6 +35,8 @@ import type { FulfillmentMethod } from "@/lib/labels";
 import { PREFERRED_CONTACT_LABELS } from "@/lib/labels";
 import { submitOrder } from "@/server/orders/actions";
 import type { SubmitOrderState } from "@/server/orders/actions";
+import { AddToCartButton } from "@/features/cart/AddToCartButton";
+import { cartItemCount, useCart } from "@/features/cart/store";
 import { AttachmentPicker } from "./AttachmentPicker";
 import { CustomBuilder } from "./CustomBuilder";
 import { DeliveryPicker, EMPTY_SHIPPING } from "./DeliveryPicker";
@@ -370,7 +372,7 @@ export function OrderFlow({ data }: { data: OrderFlowData }) {
                   onSelect={() => setMode("catalog")}
                   eyebrow="Вариант A"
                   title="Готов продукт"
-                  description="Изберете нещо от менюто и попълнете детайлите за поръчката."
+                  description="Добавете продукти от менюто в количката и ги поръчайте наведнъж."
                   illustration={<CatalogIllustration />}
                 />
                 <ChoiceCard
@@ -449,14 +451,7 @@ export function OrderFlow({ data }: { data: OrderFlowData }) {
               )}
 
               {/* ------------------------------------------ Catalog mode */}
-              {mode === "catalog" ? (
-                <CatalogPicker
-                  data={data}
-                  productId={productId}
-                  onSelect={setProductId}
-                  error={errors.productId}
-                />
-              ) : null}
+              {mode === "catalog" ? <CatalogPicker data={data} /> : null}
 
               {/* ------------------------------------------- Custom mode */}
               {mode === "custom" ? (
@@ -498,6 +493,10 @@ export function OrderFlow({ data }: { data: OrderFlowData }) {
                 </div>
               ) : null}
 
+              {/* Ready-made products go through the cart (/cart → /checkout);
+                  the rest of this form is the custom dessert request. */}
+              {mode === "custom" ? (
+              <>
               {/* -------------------------------------------- Order info */}
               <section className="mt-14 border-t border-line pt-7">
                 <Label>Детайли по поръчката</Label>
@@ -532,7 +531,7 @@ export function OrderFlow({ data }: { data: OrderFlowData }) {
 
                   <Field
                     label="Количество"
-                    hint={mode === "catalog" ? "Брой продукти." : "Брой десерти."}
+                    hint="Брой десерти."
                     htmlFor="quantity"
                   >
                     <Input
@@ -793,6 +792,8 @@ export function OrderFlow({ data }: { data: OrderFlowData }) {
                   </div>
                 </div>
               </section>
+              </>
+              ) : null}
             </motion.div>
           )}
         </AnimatePresence>
@@ -803,18 +804,10 @@ export function OrderFlow({ data }: { data: OrderFlowData }) {
 
 /* ------------------------------------------------------------------ */
 
-function CatalogPicker({
-  data,
-  productId,
-  onSelect,
-  error,
-}: {
-  data: OrderFlowData;
-  productId: string | null;
-  onSelect: (id: string) => void;
-  error?: string;
-}) {
+function CatalogPicker({ data }: { data: OrderFlowData }) {
   const [categoryId, setCategoryId] = useState<string | null>(null);
+  const cart = useCart();
+  const count = cartItemCount(cart);
 
   const products = useMemo(
     () =>
@@ -826,8 +819,20 @@ function CatalogPicker({
 
   return (
     <section className="border-t border-line pt-7">
-      <Label>Продукт</Label>
-      <h2 className="display-3 mt-4">Какво да приготвим?</h2>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <Label>Продукти</Label>
+          <h2 className="display-3 mt-4">Какво да приготвим?</h2>
+          <p className="mt-2 text-[0.9rem] text-ink-soft">
+            Добавете в количката всичко, което искате — изпращате го като една
+            поръчка.
+          </p>
+        </div>
+        <ButtonLink href="/cart" variant={count > 0 ? "rose" : "outline"} size="md">
+          <ShoppingBag size={16} aria-hidden="true" />
+          Количка{count > 0 ? ` (${count})` : ""}
+        </ButtonLink>
+      </div>
 
       {data.products.length === 0 ? (
         <p className="mt-4 text-[0.92rem] text-ink-soft">
@@ -854,26 +859,54 @@ function CatalogPicker({
             ))}
           </div>
 
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            {products.map((option) => (
-              <OptionCard
-                key={option.id}
-                selected={option.id === productId}
-                title={option.name}
-                description={
-                  [option.categoryName, option.portions]
-                    .filter(Boolean)
-                    .join(" · ") || undefined
-                }
-                price={
-                  option.basePriceCents !== null
-                    ? formatPrice(option.basePriceCents)
-                    : null
-                }
-                onSelect={() => onSelect(option.id)}
-              />
-            ))}
-          </div>
+          <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+            {products.map((option) => {
+              const inCart =
+                cart.lines.find((line) => line.productId === option.id)
+                  ?.quantity ?? 0;
+              return (
+                <li
+                  key={option.id}
+                  className={cn(
+                    "flex items-center gap-3 border bg-paper p-3",
+                    inCart > 0 ? "border-rose-dark" : "border-line",
+                  )}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold">{option.name}</span>
+                    <span className="block text-[0.8rem] text-ink-soft">
+                      {[
+                        option.categoryName,
+                        option.portions,
+                        option.basePriceCents !== null
+                          ? formatPrice(option.basePriceCents)
+                          : "Цена след уточнение",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                    {inCart > 0 ? (
+                      <span className="mt-0.5 block text-[0.76rem] font-semibold text-rose-dark">
+                        В количката: {inCart}
+                      </span>
+                    ) : null}
+                  </span>
+                  <AddToCartButton
+                    variant="compact"
+                    product={{
+                      id: option.id,
+                      name: option.name,
+                      slug: option.slug,
+                      categorySlug: option.categorySlug,
+                      imagePath: option.imagePath,
+                      portions: option.portions,
+                      basePriceCents: option.basePriceCents,
+                    }}
+                  />
+                </li>
+              );
+            })}
+          </ul>
 
           {products.length === 0 ? (
             <p className="mt-4 text-[0.9rem] text-ink-soft">
@@ -883,9 +916,6 @@ function CatalogPicker({
         </>
       )}
 
-      {error ? (
-        <p className="mt-3 text-[0.78rem] font-semibold text-danger">{error}</p>
-      ) : null}
     </section>
   );
 }

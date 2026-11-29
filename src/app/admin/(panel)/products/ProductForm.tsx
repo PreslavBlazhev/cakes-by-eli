@@ -7,7 +7,8 @@ import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { RichTextEditor } from "@/components/admin/RichTextEditor";
 import { Card } from "@/components/admin/ui";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/form";
-import { ALLERGENS, formatAllergen } from "@/lib/allergens";
+import { ALLERGENS, FOOD_COLOURINGS_NOTICE, formatAllergen } from "@/lib/allergens";
+import { cn } from "@/lib/cn";
 import { AVAILABILITY_LABELS } from "@/lib/labels";
 import { saveProduct } from "@/server/admin/catalog";
 import type { LibraryImage } from "@/server/queries/gallery";
@@ -30,6 +31,7 @@ export type ProductFormValues = {
   ingredients: string;
   allergens: string[];
   allergenNote: string;
+  hasFoodColourings: boolean;
   shippingAllowed: boolean;
   pickupAllowed: boolean;
   shipWeightKg: string;
@@ -60,6 +62,9 @@ export function ProductForm({
 }) {
   const router = useRouter();
   const [shippingAllowed, setShippingAllowed] = useState(values.shippingAllowed);
+  const [hasFoodColourings, setHasFoodColourings] = useState(
+    values.hasFoodColourings,
+  );
   // A saved picture is now a row rendered from the server, so the pending
   // picks and the file input have to let go of it — otherwise the same photo
   // would sit in the grid twice and a second Save would re-upload the files.
@@ -279,6 +284,11 @@ export function ProductForm({
               </div>
             </fieldset>
 
+            <FoodColouringsSwitch
+              checked={hasFoodColourings}
+              onChange={setHasFoodColourings}
+            />
+
             <Field
               label="Бележка за алергени"
               className="mt-4"
@@ -378,5 +388,66 @@ export function ProductForm({
         </>
       )}
     </ActionForm>
+  );
+}
+
+/**
+ * „Хранителни оцветители“ — a product characteristic, separate from the
+ * numbered allergens. A switch with both states spelled out, so it reads the
+ * same at a glance as when saved. The hidden input is controlled (`value`),
+ * never `defaultValue`, so a re-render cannot rewrite it.
+ */
+function FoodColouringsSwitch({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-line bg-surface-sunk/60 px-4 py-3">
+      <input
+        type="hidden"
+        name="hasFoodColourings"
+        value={checked ? "on" : ""}
+      />
+      <div className="min-w-0">
+        <p id="food-colourings-label" className="text-[0.9rem] font-extrabold">
+          Хранителни оцветители
+        </p>
+        <p className="text-[0.78rem] text-ink-soft">
+          При „Включено“ под алергените се показва: „{FOOD_COLOURINGS_NOTICE}“
+        </p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-labelledby="food-colourings-label"
+        onClick={() => onChange(!checked)}
+        className={cn(
+          "inline-flex min-h-10 items-center gap-2.5 rounded-full border px-2 pr-4 text-[0.84rem] font-bold transition-colors",
+          checked
+            ? "border-positive bg-positive-soft text-positive"
+            : "border-line-strong bg-paper text-ink-soft",
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            "relative h-6 w-11 rounded-full transition-colors",
+            checked ? "bg-positive" : "bg-line-strong",
+          )}
+        >
+          <span
+            className={cn(
+              "absolute top-0.5 size-5 rounded-full bg-paper shadow transition-[left]",
+              checked ? "left-[1.375rem]" : "left-0.5",
+            )}
+          />
+        </span>
+        {checked ? "Включено" : "Изключено"}
+      </button>
+    </div>
   );
 }

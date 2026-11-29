@@ -1,5 +1,5 @@
 import { COMPANY_LINE } from "@/lib/company";
-import { formatDate, formatPriceOrPending } from "@/lib/format";
+import { formatDate, formatPrice, formatPriceOrPending } from "@/lib/format";
 import {
   FULFILLMENT_LABELS,
   ORDER_STATUS_LABELS,
@@ -9,6 +9,12 @@ import {
 import type { OrderStatus } from "@/lib/labels";
 import type { OrderSnapshot } from "@/features/orders/snapshot";
 import { snapshotTitle } from "@/features/orders/snapshot";
+import {
+  discountLabel,
+  snapshotItemsView,
+  snapshotPricingView,
+  totalLabel,
+} from "@/features/orders/view";
 
 /**
  * Plain, readable e-mail templates.
@@ -86,6 +92,85 @@ function configurationText(snapshot: OrderSnapshot | null): string {
 }
 
 /* ------------------------------------------------------------------ *
+ * Cart orders: every line, then the sums (the same figures as the admin
+ * panel and the customer's confirmation screen — all read from the order).
+ * ------------------------------------------------------------------ */
+
+function isCartOrder(snapshot: OrderSnapshot | null): boolean {
+  return Boolean(snapshot?.items?.length);
+}
+
+function itemDetails(item: ReturnType<typeof snapshotItemsView>[number]): string {
+  return [
+    item.categoryName,
+    item.portions,
+    ...item.options.map((option) => `${option.label}: ${option.value}`),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function itemPrice(item: ReturnType<typeof snapshotItemsView>[number]): string {
+  if (item.unitPriceCents === null) return "цена след уточнение";
+  return `${item.quantity} × ${formatPrice(item.unitPriceCents)} = ${formatPrice(item.lineTotalCents)}`;
+}
+
+function itemsRows(snapshot: OrderSnapshot | null): string {
+  return snapshotItemsView(snapshot)
+    .map(
+      (item) => `<tr>
+    <td style="padding:9px 0;border-bottom:1px solid #eadfd3;vertical-align:top;">
+      <div style="font-size:14px;font-weight:700;">${escapeHtml(item.name)}${item.quantity > 1 ? ` × ${item.quantity}` : ""}</div>
+      ${itemDetails(item) ? `<div style="font-size:12px;color:#6f5b53;margin-top:2px;">${escapeHtml(itemDetails(item))}</div>` : ""}
+    </td>
+    <td style="padding:9px 0 9px 12px;border-bottom:1px solid #eadfd3;font-size:13px;text-align:right;vertical-align:top;white-space:nowrap;">${escapeHtml(itemPrice(item))}</td>
+  </tr>`,
+    )
+    .join("");
+}
+
+function itemsText(snapshot: OrderSnapshot | null): string {
+  return snapshotItemsView(snapshot)
+    .map((item) => {
+      const details = itemDetails(item);
+      return `  • ${item.name}${details ? ` (${details})` : ""} — ${itemPrice(item)}`;
+    })
+    .join("\n");
+}
+
+function totalsLines(snapshot: OrderSnapshot | null): [string, string][] {
+  const pricing = snapshotPricingView(snapshot);
+  const lines: [string, string][] = [];
+  if (pricing.subtotalCents !== null) {
+    lines.push(["Междинна сума", formatPriceOrPending(pricing.subtotalCents)]);
+  }
+  if (pricing.promo) {
+    lines.push(["Промокод", `${pricing.promo.code} — успешно приложен`]);
+    lines.push([discountLabel(pricing.promo), `−${formatPrice(pricing.discountCents)}`]);
+  }
+  if (pricing.feesCents > 0) {
+    lines.push(["Доставка и такси", formatPriceOrPending(pricing.feesCents)]);
+  }
+  lines.push([totalLabel(pricing), formatPriceOrPending(pricing.totalCents)]);
+  if (pricing.hasUnpricedItems) {
+    lines.push(["Забележка", "Продуктите без цена се остойностяват след уточнение."]);
+  }
+  return lines;
+}
+
+function totalsRows(snapshot: OrderSnapshot | null): string {
+  return totalsLines(snapshot)
+    .map(([label, value]) => row(label, value))
+    .join("");
+}
+
+function totalsText(snapshot: OrderSnapshot | null): string {
+  return totalsLines(snapshot)
+    .map(([label, value]) => `  ${label}: ${value}`)
+    .join("\n");
+}
+
+/* ------------------------------------------------------------------ *
  * Owner notification
  * ------------------------------------------------------------------ */
 
@@ -95,6 +180,7 @@ export function ownerOrderEmail(data: OrderEmailData): {
   text: string;
 } {
   const title = snapshotTitle(data.snapshot);
+  const cart = isCartOrder(data.snapshot);
   const subject = `Нова поръчка ${data.orderNumber} — ${data.customerName}`;
 
   const html = `${WRAP_OPEN}
@@ -113,17 +199,21 @@ ${section(
   [
     row("Номер", data.orderNumber),
     row("Тип", ORDER_TYPE_LABELS[data.orderType]),
-    row("Десерт", title),
-    row("Количество", String(data.quantity)),
+    cart ? "" : row("Десерт", title),
+    row(cart ? "Брой артикули" : "Количество", String(data.quantity)),
     row("Желана дата", data.fulfillmentDate ? formatDate(data.fulfillmentDate) : "не е посочена"),
     row("Повод", data.occasion),
     row("Получаване", FULFILLMENT_LABELS[data.fulfillmentMethod]),
-    row(
-      "Ориентировъчна цена",
-      formatPriceOrPending(data.snapshot?.estimatedPriceCents ?? null),
-    ),
+    cart
+      ? ""
+      : row(
+          "Ориентировъчна цена",
+          formatPriceOrPending(data.snapshot?.estimatedPriceCents ?? null),
+        ),
   ].join(""),
 )}
+${cart ? section("Продукти", itemsRows(data.snapshot)) : ""}
+${cart ? section("Сума", totalsRows(data.snapshot)) : ""}
 ${section("Конфигурация", configurationRows(data.snapshot))}
 ${section("Доставка", data.shippingSummary ? row("Данни", data.shippingSummary) : "")}
 ${section("Бележки от клиента", data.notes ? row("Текст", data.notes) : "")}
@@ -150,12 +240,16 @@ ${WRAP_CLOSE}`;
     "",
     "ПОРЪЧКА",
     `  Тип: ${ORDER_TYPE_LABELS[data.orderType]}`,
-    `  Десерт: ${title}`,
-    `  Количество: ${data.quantity}`,
+    cart ? null : `  Десерт: ${title}`,
+    `  ${cart ? "Брой артикули" : "Количество"}: ${data.quantity}`,
     `  Желана дата: ${data.fulfillmentDate ? formatDate(data.fulfillmentDate) : "не е посочена"}`,
     data.occasion ? `  Повод: ${data.occasion}` : null,
     `  Получаване: ${FULFILLMENT_LABELS[data.fulfillmentMethod]}`,
-    `  Ориентировъчна цена: ${formatPriceOrPending(data.snapshot?.estimatedPriceCents ?? null)}`,
+    cart
+      ? null
+      : `  Ориентировъчна цена: ${formatPriceOrPending(data.snapshot?.estimatedPriceCents ?? null)}`,
+    cart ? `\nПРОДУКТИ\n${itemsText(data.snapshot)}` : null,
+    cart ? `\nСУМА\n${totalsText(data.snapshot)}` : null,
     "",
     data.snapshot?.lines.length ? "КОНФИГУРАЦИЯ" : null,
     data.snapshot?.lines.length ? configurationText(data.snapshot) : null,
@@ -184,6 +278,7 @@ export function customerOrderEmail(data: OrderEmailData): {
   text: string;
 } {
   const title = snapshotTitle(data.snapshot);
+  const cart = isCartOrder(data.snapshot);
   const subject = `Получихме вашето запитване — ${data.orderNumber}`;
 
   const html = `${WRAP_OPEN}
@@ -198,13 +293,15 @@ ${section(
   "Обобщение",
   [
     row("Номер на поръчка", data.orderNumber),
-    row("Десерт", title),
-    row("Количество", String(data.quantity)),
+    cart ? "" : row("Десерт", title),
+    row(cart ? "Брой артикули" : "Количество", String(data.quantity)),
     row("Желана дата", data.fulfillmentDate ? formatDate(data.fulfillmentDate) : "не е посочена"),
     row("Повод", data.occasion),
     row("Получаване", FULFILLMENT_LABELS[data.fulfillmentMethod]),
   ].join(""),
 )}
+${cart ? section("Вашите продукти", itemsRows(data.snapshot)) : ""}
+${cart ? section("Сума", totalsRows(data.snapshot)) : ""}
 ${section("Вашата конфигурация", configurationRows(data.snapshot))}
 <tr><td style="padding:22px 30px 30px;">
   <div style="background:#f8ecec;border-radius:14px;padding:15px 18px;font-size:13px;color:#743d4a;line-height:1.55;">
@@ -225,14 +322,16 @@ ${WRAP_CLOSE}`;
     "Получихме вашето запитване и ще се свържем с вас за потвърждение.",
     "",
     `Номер на поръчка: ${data.orderNumber}`,
-    `Десерт: ${title}`,
-    `Количество: ${data.quantity}`,
+    cart ? null : `Десерт: ${title}`,
+    `${cart ? "Брой артикули" : "Количество"}: ${data.quantity}`,
     `Желана дата: ${data.fulfillmentDate ? formatDate(data.fulfillmentDate) : "не е посочена"}`,
     data.occasion ? `Повод: ${data.occasion}` : null,
     `Получаване: ${FULFILLMENT_LABELS[data.fulfillmentMethod]}`,
     "",
     data.snapshot?.lines.length ? "ВАШАТА КОНФИГУРАЦИЯ" : null,
     data.snapshot?.lines.length ? configurationText(data.snapshot) : null,
+    cart ? `ВАШИТЕ ПРОДУКТИ\n${itemsText(data.snapshot)}` : null,
+    cart ? `\nСУМА\n${totalsText(data.snapshot)}` : null,
     "",
     data.disclaimer,
     "",

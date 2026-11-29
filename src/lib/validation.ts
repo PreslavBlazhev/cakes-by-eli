@@ -127,6 +127,20 @@ export const orderPayloadSchema = z
       });
     }
 
+    refineFulfillment(value, ctx);
+  });
+
+export type OrderPayload = z.infer<typeof orderPayloadSchema>;
+
+/** Delivery checks shared by the single-dessert form and the cart checkout. */
+function refineFulfillment(
+  value: {
+    fulfillmentMethod: "PICKUP" | "ECONT_OFFICE" | "ECONT_ADDRESS";
+    shipping?: z.infer<typeof shippingSchema>;
+  },
+  ctx: z.RefinementCtx,
+) {
+  {
     if (value.fulfillmentMethod === "ECONT_OFFICE") {
       if (!value.shipping?.officeCode) {
         ctx.addIssue({
@@ -178,9 +192,54 @@ export const orderPayloadSchema = z
         });
       }
     }
-  });
+  }
+}
 
-export type OrderPayload = z.infer<typeof orderPayloadSchema>;
+/**
+ * The cart checkout. Only product ids and quantities describe the order —
+ * prices, categories, percentages and totals are never read from the browser.
+ * `expectedTotalCents` is what the customer saw; the server compares it with
+ * its own figure only to stop an order whose price changed meanwhile.
+ */
+export const cartItemSchema = z.object({
+  productId: z.uuid(),
+  quantity: z.coerce.number().int().min(1, "Невалидно количество.").max(99, "Най-много 99 броя от продукт."),
+});
+
+export const cartOrderPayloadSchema = z
+  .object({
+    items: z
+      .array(cartItemSchema)
+      .min(1, "Количката е празна.")
+      .max(40, "Твърде много различни продукти в една поръчка."),
+    promoCode: trimmed.max(40).optional().default(""),
+    idempotencyKey: trimmed
+      .min(16)
+      .max(80)
+      .regex(/^[A-Za-z0-9_-]+$/),
+    expectedTotalCents: z.number().int().min(0).nullable().optional(),
+
+    fulfillmentDate: fulfillmentDateSchema.optional(),
+    occasion: trimmed.max(120).optional().default(""),
+    notes: trimmed.max(2000).optional().default(""),
+
+    customerName: nameSchema,
+    customerPhone: phoneSchema,
+    customerEmail: emailSchema,
+    preferredContact: z.enum(["PHONE", "EMAIL", "VIBER"]).default("PHONE"),
+
+    fulfillmentMethod: z
+      .enum(["PICKUP", "ECONT_OFFICE", "ECONT_ADDRESS"])
+      .default("PICKUP"),
+    shipping: shippingSchema.optional(),
+
+    consent: z.literal(true, {
+      message: "Необходимо е съгласие за обработка на данните.",
+    }),
+  })
+  .superRefine((value, ctx) => refineFulfillment(value, ctx));
+
+export type CartOrderPayload = z.infer<typeof cartOrderPayloadSchema>;
 
 /* ------------------------------------------------------------------ *
  * Uploads

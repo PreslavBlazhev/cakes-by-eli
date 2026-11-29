@@ -15,10 +15,14 @@ import {
   galleryItems,
   productImages,
   products,
+  promoCodes,
   siteSettings,
   workingHours,
 } from "@/db/schema";
-import { canonicalStoredAllergens } from "@/lib/allergens";
+import {
+  canonicalStoredAllergens,
+  extractFoodColourings,
+} from "@/lib/allergens";
 import { env } from "@/lib/env";
 import { DEFAULT_WORKING_HOURS } from "@/lib/schedule";
 import {
@@ -72,7 +76,9 @@ async function main() {
   const categoryIds = await seedCategories();
   const dessertTypeIds = await seedDessertTypes(categoryIds);
   await seedAdmin();
+  await moveFoodColouringsToFlag();
   await canonicalizeProductAllergens();
+  await resolvePromoCategories();
 
   if (!skipDemo) {
     await seedDemoProducts(categoryIds, dessertTypeIds);
@@ -525,6 +531,74 @@ async function seedAdmin() {
     name: env.ADMIN_NAME ?? "Администратор",
   });
   log(`Admin: created (${email})`);
+}
+
+/**
+ * Food colourings stopped being allergen 15 on 29.11.2026. Migration 0007 moves
+ * them to `products.hasFoodColourings`, but the build migrates while the old
+ * release still serves, and its product form can write the old code back. This
+ * catches those rows right before the switch; on a clean database it is a
+ * no-op.
+ */
+async function moveFoodColouringsToFlag() {
+  const rows = await db
+    .select({ id: products.id, allergens: products.allergens })
+    .from(products)
+    .where(sql`cardinality(${products.allergens}) > 0`);
+
+  let moved = 0;
+  for (const row of rows) {
+    const { allergens, hadFoodColourings } = extractFoodColourings(row.allergens);
+    if (!hadFoodColourings) continue;
+    await db
+      .update(products)
+      .set({ allergens, hasFoodColourings: true, updatedAt: new Date() })
+      .where(eq(products.id, row.id));
+    moved += 1;
+  }
+
+  log(`Food colourings: ${moved} product(s) moved from allergens to the flag`);
+}
+
+/**
+ * ELI10 applies to the two Christmas categories. Migration 0007 resolves them
+ * by exact slug or exact name; if they did not exist yet at that moment, the
+ * list stayed empty and is filled here. An already resolved list is never
+ * touched, so later renames do not change which categories are eligible.
+ */
+const PROMO_CATEGORY_KEYS: Record<string, { slugs: string[]; names: string[] }> = {
+  ELI10: {
+    slugs: ["dekorirani-biskvitki", "koledni-sladki-i-praznichni-kutii"],
+    names: ["Коледни декорирани бисквитки", "Коледни сладки и празнични кутии"],
+  },
+};
+
+async function resolvePromoCategories() {
+  const promos = await db.select().from(promoCodes);
+  const all = await db
+    .select({ id: categories.id, slug: categories.slug, name: categories.name })
+    .from(categories);
+
+  for (const promo of promos) {
+    const keys = PROMO_CATEGORY_KEYS[promo.code];
+    if (!keys) continue;
+    if (promo.categoryIds.length > 0) {
+      log(`Promo ${promo.code}: ${promo.categoryIds.length} eligible categories`);
+      continue;
+    }
+    const ids = all
+      .filter((c) => keys.slugs.includes(c.slug) || keys.names.includes(c.name))
+      .map((c) => c.id);
+    if (ids.length === 0) {
+      log(`Promo ${promo.code}: eligible categories not found — the code gives no discount`);
+      continue;
+    }
+    await db
+      .update(promoCodes)
+      .set({ categoryIds: ids, updatedAt: new Date() })
+      .where(eq(promoCodes.code, promo.code));
+    log(`Promo ${promo.code}: resolved ${ids.length} eligible categories`);
+  }
 }
 
 /**

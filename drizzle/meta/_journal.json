@@ -50,6 +50,13 @@
       "when": 1795859118780,
       "tag": "0006_shop_address_vazrazhdane",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795953600000,
+      "tag": "0007_cart_promo_food_colourings",
+      "breakpoints": true
     }
   ]
 }
