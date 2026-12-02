@@ -54,11 +54,19 @@ export const ORDER_STATUS_ORDER: OrderStatus[] = [
   "CANCELLED",
 ];
 
-/** Statuses whose transition can notify the customer by e-mail. */
+/**
+ * Statuses whose transition e-mails the customer — every stage after the
+ * order arrives (the customer already got the "received" e-mail for NEW).
+ * Each one has its own text in `statusCopy` (src/lib/email/templates.ts).
+ */
 export const CUSTOMER_NOTIFIABLE_STATUSES: OrderStatus[] = [
+  "REVIEWING",
+  "AWAITING_CUSTOMER",
   "CONFIRMED",
+  "IN_PRODUCTION",
   "READY",
   "SHIPPED",
+  "COMPLETED",
   "CANCELLED",
 ];
 

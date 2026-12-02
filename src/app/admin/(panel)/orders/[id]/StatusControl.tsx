@@ -87,19 +87,21 @@ export function StatusControl({
               name="note"
               rows={2}
               maxLength={1000}
-              placeholder="Незадължително — виждат я и клиентът, ако изпратите известие."
+              placeholder="Незадължително — добавя се към имейла до клиента."
               className="min-h-20"
             />
           </label>
 
           <Checkbox
+            key={canNotify ? "notify" : "silent"}
             name="notifyCustomer"
+            defaultChecked={canNotify}
             disabled={!canNotify}
-            label="Изпрати известие на клиента"
+            label="Изпрати имейл на клиента"
             description={
               canNotify
-                ? `Ще получи имейл на ${customerEmail}.`
-                : "За този статус не се изпраща автоматично известие."
+                ? `Клиентът ще получи имейл за този етап на ${customerEmail}. Махнете отметката само ако поправяте грешно избран статус.`
+                : "За този статус не се изпраща имейл."
             }
           />
 

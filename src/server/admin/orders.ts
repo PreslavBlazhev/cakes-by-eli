@@ -12,7 +12,8 @@ import {
   orderStatusHistory,
 } from "@/db/schema";
 import { readSnapshot, snapshotTitle } from "@/features/orders/snapshot";
-import { sendOrderStatusEmail } from "@/lib/email/service";
+import { trackingUrl } from "@/lib/econt/shipments";
+import { replyToAddress, sendOrderStatusEmail } from "@/lib/email/service";
 import { statusChangeEmail } from "@/lib/email/templates";
 import { CUSTOMER_NOTIFIABLE_STATUSES } from "@/lib/labels";
 import { orderStatusSchema, sanitizeText } from "@/lib/validation";
@@ -24,8 +25,9 @@ import type { ActionResult } from "./types";
 const idSchema = z.uuid();
 
 /**
- * Moves an order to a new status, records the transition and — when the owner
- * asks for it — notifies the customer. The e-mail is best-effort: a provider
+ * Moves an order to a new status, records the transition and e-mails the
+ * customer a separate message for that stage. The checkbox is on by default;
+ * the owner unticks it only to correct a mistaken status silently. The e-mail is best-effort: a provider
  * failure is logged against the order but never rolls back the status change.
  */
 export async function updateOrderStatus(
@@ -80,6 +82,7 @@ export async function updateOrderStatus(
     });
 
     let emailWarning: string | null = null;
+    let emailSent = false;
 
     if (notifyCustomer && CUSTOMER_NOTIFIABLE_STATUSES.includes(status)) {
       const settings = await getSettings();
@@ -89,6 +92,8 @@ export async function updateOrderStatus(
         .where(eq(econtShipments.orderId, orderId))
         .limit(1);
 
+      const trackingNumber = shipments[0]?.shipmentNumber ?? null;
+
       const email = statusChangeEmail({
         orderNumber: order.orderNumber,
         customerName: order.customerName,
@@ -96,7 +101,13 @@ export async function updateOrderStatus(
         businessName: settings.businessName,
         note: sanitizeText(note),
         title: snapshotTitle(readSnapshot(order.snapshot)),
-        trackingNumber: shipments[0]?.shipmentNumber ?? null,
+        fulfillmentMethod: order.fulfillmentMethod,
+        fulfillmentDate: order.fulfillmentDate,
+        trackingNumber,
+        trackingUrl: trackingNumber ? trackingUrl(trackingNumber) : null,
+        shopAddress: settings.addressLine,
+        shopMapsUrl: settings.mapsUrl,
+        shopPhone: settings.phone,
       });
 
       if (email) {
@@ -105,9 +116,12 @@ export async function updateOrderStatus(
           subject: email.subject,
           html: email.html,
           text: email.text,
+          replyTo: replyToAddress(),
         });
         if (!result.delivered) {
           emailWarning = `Статусът е записан, но известието не беше изпратено: ${result.error}`;
+        } else {
+          emailSent = true;
         }
       }
     }
@@ -118,7 +132,11 @@ export async function updateOrderStatus(
 
     return emailWarning
       ? FAIL(emailWarning)
-      : OK("Статусът на поръчката е обновен.");
+      : OK(
+          emailSent
+            ? `Статусът е обновен и клиентът получи имейл на ${order.customerEmail}.`
+            : "Статусът на поръчката е обновен.",
+        );
   } catch (error) {
     console.error("updateOrderStatus:", error);
     return FAIL(describeError(error));
