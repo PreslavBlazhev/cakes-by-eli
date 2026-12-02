@@ -6,7 +6,7 @@ import {
   ORDER_TYPE_LABELS,
   PREFERRED_CONTACT_LABELS,
 } from "@/lib/labels";
-import type { OrderStatus } from "@/lib/labels";
+import type { FulfillmentMethod, OrderStatus } from "@/lib/labels";
 import type { OrderSnapshot } from "@/features/orders/snapshot";
 import { snapshotTitle } from "@/features/orders/snapshot";
 import {
@@ -345,63 +345,213 @@ ${WRAP_CLOSE}`;
 }
 
 /* ------------------------------------------------------------------ *
- * Status change
+ * Status change — one e-mail per stage of the order
  * ------------------------------------------------------------------ */
 
-const STATUS_MESSAGES: Partial<Record<OrderStatus, string>> = {
-  CONFIRMED: "Поръчката ви е потвърдена.",
-  READY: "Поръчката ви е готова.",
-  SHIPPED: "Поръчката ви е изпратена.",
-  CANCELLED: "Поръчката ви е отказана.",
-};
-
-export function statusChangeEmail(data: {
+export type StatusEmailData = {
   orderNumber: string;
   customerName: string;
   status: OrderStatus;
   businessName: string;
   note: string;
   title: string;
+  fulfillmentMethod: FulfillmentMethod;
+  fulfillmentDate: string | null;
   trackingNumber?: string | null;
-}): { subject: string; html: string; text: string } | null {
-  const message = STATUS_MESSAGES[data.status];
-  if (!message) return null;
+  trackingUrl?: string | null;
+  shopAddress?: string;
+  shopMapsUrl?: string;
+  shopPhone?: string;
+};
 
-  const subject = `${message} — ${data.orderNumber}`;
+type StatusCopy = {
+  /** Subject line and e-mail heading. */
+  headline: string;
+  /** Paragraphs under the greeting. */
+  paragraphs: string[];
+};
+
+const isDelivery = (method: FulfillmentMethod) => method !== "PICKUP";
+
+/**
+ * The customer-facing text for every stage. `NEW` has none: the customer
+ * already got the "we received your request" e-mail when they ordered.
+ */
+export function statusCopy(data: StatusEmailData): StatusCopy | null {
+  const date = data.fulfillmentDate ? formatDate(data.fulfillmentDate) : null;
+
+  switch (data.status) {
+    case "NEW":
+      return null;
+
+    case "REVIEWING":
+      return {
+        headline: "Преглеждаме вашата поръчка",
+        paragraphs: [
+          "Започнахме да преглеждаме детайлите на вашата поръчка.",
+          "Ако нещо се нуждае от уточнение, ще се свържем с вас. В противен случай скоро ще получите потвърждение.",
+        ],
+      };
+
+    case "AWAITING_CUSTOMER":
+      return {
+        headline: "Нужно е уточнение от вас",
+        paragraphs: [
+          "За да продължим с поръчката, имаме нужда от допълнителна информация от вас.",
+          "Ще ви потърсим по удобния за вас начин, а можете и просто да отговорите на този имейл. Поръчката ще продължи веднага щом се чуем.",
+        ],
+      };
+
+    case "CONFIRMED":
+      return {
+        headline: "Поръчката ви е потвърдена",
+        paragraphs: [
+          date
+            ? `Потвърждаваме вашата поръчка за ${date}.`
+            : "Потвърждаваме вашата поръчка.",
+          "Ще ви уведомим с отделен имейл, когато започнем изработката.",
+        ],
+      };
+
+    case "IN_PRODUCTION":
+      return {
+        headline: "Поръчката ви е в изработка",
+        paragraphs: [
+          "Започнахме да приготвяме вашата поръчка — ръчно и с внимание към всеки детайл.",
+          "Ще ви пишем отново, щом е готова.",
+        ],
+      };
+
+    case "READY":
+      return isDelivery(data.fulfillmentMethod)
+        ? {
+            headline: "Поръчката ви е готова",
+            paragraphs: [
+              "Вашата поръчка е готова и предстои да бъде изпратена с Еконт.",
+              "Ще получите отделен имейл с номера на товарителницата, когато пратката тръгне.",
+            ],
+          }
+        : {
+            headline: "Поръчката ви е готова за вземане",
+            paragraphs: [
+              data.shopAddress
+                ? `Вашата поръчка е готова и ви очаква в нашия магазин: ${data.shopAddress}.`
+                : "Вашата поръчка е готова и ви очаква в нашия магазин.",
+              data.shopPhone
+                ? `Ако имате въпроси за часа на вземане, обадете ни се на ${data.shopPhone}.`
+                : "Ако имате въпроси за часа на вземане, просто отговорете на този имейл.",
+            ],
+          };
+
+    case "SHIPPED":
+      return {
+        headline: "Поръчката ви е изпратена",
+        paragraphs: [
+          data.trackingNumber
+            ? `Вашата поръчка пътува към вас с Еконт. Номерът на товарителницата е ${data.trackingNumber}.`
+            : "Вашата поръчка пътува към вас с Еконт.",
+          "Еконт ще ви уведоми, когато пратката пристигне.",
+        ],
+      };
+
+    case "COMPLETED":
+      return {
+        headline: "Благодарим ви!",
+        paragraphs: [
+          "Вашата поръчка е приключена. Благодарим ви, че избрахте нас!",
+          "Надяваме се, че сладкото изкушение е зарадвало вас и близките ви. Ще се радваме да ни споделите впечатленията си.",
+        ],
+      };
+
+    case "CANCELLED":
+      return {
+        headline: "Поръчката ви е отказана",
+        paragraphs: [
+          "За съжаление вашата поръчка беше отказана.",
+          "Ако имате въпроси, отговорете на този имейл или ни се обадете — с удоволствие ще помогнем.",
+        ],
+      };
+  }
+}
+
+/** True when moving to `status` sends the customer an e-mail. */
+export function statusNotifiesCustomer(status: OrderStatus): boolean {
+  return status !== "NEW";
+}
+
+function paragraphHtml(text: string): string {
+  return `<p style="margin:12px 0 0;font-size:15px;line-height:1.6;color:#6f5b53;">${escapeHtml(text)}</p>`;
+}
+
+function buttonHtml(href: string, label: string): string {
+  return `<tr><td style="padding:20px 30px 0;">
+  <a href="${escapeHtml(href)}" style="display:inline-block;background:#8f4e5d;color:#fffdf9;text-decoration:none;padding:13px 22px;border-radius:999px;font-weight:700;font-size:14px;">${escapeHtml(label)}</a>
+</td></tr>`;
+}
+
+export function statusChangeEmail(
+  data: StatusEmailData,
+): { subject: string; html: string; text: string } | null {
+  const copy = statusCopy(data);
+  if (!copy) return null;
+
+  const subject = `${copy.headline} — ${data.orderNumber}`;
+  const pickupReady = data.status === "READY" && !isDelivery(data.fulfillmentMethod);
+  const button =
+    data.status === "SHIPPED" && data.trackingUrl
+      ? { href: data.trackingUrl, label: "Проследи пратката" }
+      : pickupReady && data.shopMapsUrl
+        ? { href: data.shopMapsUrl, label: "Виж на картата" }
+        : null;
 
   const html = `${WRAP_OPEN}
-${header(message, `${data.businessName} · ${data.orderNumber}`)}
+${header(copy.headline, `${data.businessName} · ${data.orderNumber}`)}
 <tr><td style="padding:22px 30px 0;">
-  <p style="margin:0;font-size:15px;line-height:1.6;color:#6f5b53;">
-    Здравейте, ${escapeHtml(data.customerName)}!<br>
-    Статусът на вашата поръчка „${escapeHtml(data.title)}“ е обновен на
-    <strong style="color:#2f211d;">${escapeHtml(ORDER_STATUS_LABELS[data.status])}</strong>.
-  </p>
+  <p style="margin:0;font-size:15px;line-height:1.6;color:#6f5b53;">Здравейте, ${escapeHtml(data.customerName)}!</p>
+  ${copy.paragraphs.map(paragraphHtml).join("\n  ")}
 </td></tr>
+${
+  data.note
+    ? `<tr><td style="padding:18px 30px 0;"><div style="background:#f8ecec;border-radius:14px;padding:15px 18px;font-size:13px;color:#743d4a;line-height:1.55;"><strong>Бележка от нас:</strong> ${escapeHtml(data.note)}</div></td></tr>`
+    : ""
+}
+${button ? buttonHtml(button.href, button.label) : ""}
 ${section(
   "Детайли",
   [
-    row("Номер", data.orderNumber),
+    row("Номер на поръчка", data.orderNumber),
+    row("Поръчка", data.title),
     row("Статус", ORDER_STATUS_LABELS[data.status]),
-    data.trackingNumber ? row("Товарителница Еконт", data.trackingNumber) : "",
+    row("Получаване", FULFILLMENT_LABELS[data.fulfillmentMethod]),
+    data.fulfillmentDate ? row("Дата", formatDate(data.fulfillmentDate)) : "",
+    data.trackingNumber && data.status === "SHIPPED"
+      ? row("Товарителница Еконт", data.trackingNumber)
+      : "",
   ].join(""),
 )}
-${
-  data.note
-    ? `<tr><td style="padding:18px 30px 0;"><div style="background:#f8ecec;border-radius:14px;padding:15px 18px;font-size:13px;color:#743d4a;line-height:1.55;">${escapeHtml(data.note)}</div></td></tr>`
-    : ""
-}
-<tr><td style="padding:24px 30px 30px;font-size:13px;color:#9c8a82;">${escapeHtml(data.businessName)}<br><span style="font-size:12px;">${escapeHtml(COMPANY_LINE)}</span></td></tr>
+<tr><td style="padding:24px 30px 30px;">
+  <p style="margin:0;font-size:13px;color:#9c8a82;line-height:1.6;">Имате въпрос? Просто отговорете на този имейл.</p>
+  <p style="margin:12px 0 0;font-size:13px;color:#9c8a82;">${escapeHtml(data.businessName)}<br><span style="font-size:12px;">${escapeHtml(COMPANY_LINE)}</span></p>
+</td></tr>
 ${WRAP_CLOSE}`;
 
   const text = [
     `Здравейте, ${data.customerName}!`,
     "",
-    `${message}`,
-    `Поръчка: ${data.orderNumber} — ${data.title}`,
+    ...copy.paragraphs,
+    data.note ? `\nБележка от нас: ${data.note}` : null,
+    "",
+    `Номер на поръчка: ${data.orderNumber}`,
+    `Поръчка: ${data.title}`,
     `Статус: ${ORDER_STATUS_LABELS[data.status]}`,
-    data.trackingNumber ? `Товарителница Еконт: ${data.trackingNumber}` : null,
-    data.note ? `\n${data.note}` : null,
+    `Получаване: ${FULFILLMENT_LABELS[data.fulfillmentMethod]}`,
+    data.fulfillmentDate ? `Дата: ${formatDate(data.fulfillmentDate)}` : null,
+    data.trackingNumber && data.status === "SHIPPED"
+      ? `Товарителница Еконт: ${data.trackingNumber}`
+      : null,
+    button ? `${button.label}: ${button.href}` : null,
+    "",
+    "Имате въпрос? Просто отговорете на този имейл.",
     "",
     data.businessName,
     COMPANY_LINE,
