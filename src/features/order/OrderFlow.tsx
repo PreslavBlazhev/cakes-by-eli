@@ -414,7 +414,7 @@ export function OrderFlow({ data }: { data: OrderFlowData }) {
 
               {draftRestored ? (
                 <div className="mb-8 border-l-2 border-info bg-info-soft px-4 py-3 text-[0.86rem] text-info">
-                  Възстановихме последната ви незавършена заявка.{" "}
+                  Възстановихме последната Ви незавършена заявка.{" "}
                   <button
                     type="button"
                     className="font-bold underline underline-offset-4"
@@ -584,7 +584,7 @@ export function OrderFlow({ data }: { data: OrderFlowData }) {
               {/* --------------------------------------------- Delivery */}
               <section className="mt-14 border-t border-line pt-7">
                 <Label>Получаване</Label>
-                <h2 className="display-3 mb-7 mt-4">Как да стигне до вас?</h2>
+                <h2 className="display-3 mb-7 mt-4">Как да стигне до Вас?</h2>
                 <DeliveryPicker
                   method={fulfillmentMethod}
                   onMethodChange={setFulfillmentMethod}
@@ -599,7 +599,7 @@ export function OrderFlow({ data }: { data: OrderFlowData }) {
               {/* --------------------------------------------- Customer */}
               <section className="mt-14 border-t border-line pt-7">
                 <Label>Вашите данни</Label>
-                <h2 className="display-3 mt-4">Как да се свържем с вас?</h2>
+                <h2 className="display-3 mt-4">Как да се свържем с Вас?</h2>
 
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <Field
@@ -969,7 +969,7 @@ function SuccessScreen({
           <CheckCircle2 size={30} aria-hidden="true" />
         </span>
 
-        <h1 className="display-2 mt-6">Получихме вашето запитване</h1>
+        <h1 className="display-2 mt-6">Получихме Вашето запитване</h1>
 
         <p className="mt-4 text-[1rem] text-ink-soft">
           Номер на поръчката

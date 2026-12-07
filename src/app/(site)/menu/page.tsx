@@ -138,7 +138,7 @@ export default async function MenuPage() {
                   <em className="display-italic">поръчвани.</em>
                 </>
               }
-              intro="Предложения, които могат да бъдат адаптирани към вашия повод."
+              intro="Предложения, които могат да бъдат адаптирани към Вашия повод."
             />
             <div className="mt-14 grid gap-x-8 gap-y-14 sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-10">
               {featured.map((product) => (

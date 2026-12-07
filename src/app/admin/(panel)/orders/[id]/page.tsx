@@ -112,7 +112,7 @@ export default async function AdminOrderPage({ params }: Params) {
               {failedEmails.map((email) => (
                 <li key={email.id}>
                   {email.kind === "OWNER_NEW_ORDER"
-                    ? "Известие до вас"
+                    ? "Известие до Вас"
                     : "Съобщение до клиента"}
                   : {email.error ?? "неуспешно"}
                 </li>
@@ -547,7 +547,7 @@ export default async function AdminOrderPage({ params }: Params) {
                   >
                     <span className="text-[0.84rem]">
                       {email.kind === "OWNER_NEW_ORDER"
-                        ? "Известие до вас"
+                        ? "Известие до Вас"
                         : email.kind === "CUSTOMER_RECEIVED"
                           ? "Потвърждение до клиента"
                           : "Промяна на статуса"}

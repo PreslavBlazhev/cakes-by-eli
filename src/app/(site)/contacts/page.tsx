@@ -57,7 +57,7 @@ export default async function ContactsPage() {
           <>
             Нека уточним
             <br />
-            <em className="display-italic">вашата идея.</em>
+            <em className="display-italic">Вашата идея.</em>
           </>
         }
         intro={settings.contactIntro || undefined}

@@ -148,7 +148,7 @@ function ConsentBanner({
         <p className="mt-2 text-[0.9rem] leading-relaxed text-ink-soft">
           Използваме аналитични бисквитки (Google Analytics чрез Google Tag
           Manager), за да разберем кои страници се посещават и как да
-          подобрим сайта. Те се зареждат само с вашето съгласие. Технически
+          подобрим сайта. Те се зареждат само с Вашето съгласие. Технически
           необходимите бисквитки работят винаги.{" "}
           <Link
             href="/privacy#cookies"

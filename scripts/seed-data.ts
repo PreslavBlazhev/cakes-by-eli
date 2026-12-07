@@ -85,7 +85,7 @@ export const BUSINESS = {
   heroTitle: "Вкус, който",
   heroTitleAccent: "се помни.",
   heroSubtitle:
-    "Бутикови торти, тематични сладки и десерти, създадени специално за вашия повод — с внимание към вкуса, детайла и цялостната визия.",
+    "Бутикови торти, тематични сладки и десерти, създадени специално за Вашия повод — с внимание към вкуса, детайла и цялостната визия.",
 
   aboutEyebrow: "Cakes by ELI",
   aboutTitle: "Когато вкусът\nсрещне детайла.",
@@ -262,7 +262,7 @@ const DECOR_PLACEMENT: SeedOptionInput[] = [
   {
     key: "top",
     label: "Отпред",
-    description: "Симетрична дъга, обърната към вас.",
+    description: "Симетрична дъга, обърната към Вас.",
     previewValue: "top",
   },
   {
@@ -315,7 +315,7 @@ export const DESSERT_TYPES: SeedDessertType[] = [
     renderer: "cake",
     categorySlug: "torti",
     description:
-      "Индивидуална торта — форма, етажи, блат, крем, покритие и декорация по ваш избор.",
+      "Индивидуална торта — форма, етажи, блат, крем, покритие и декорация по Ваш избор.",
     demoBasePriceCents: 4500,
     groups: [
       {
@@ -540,7 +540,7 @@ export const DESSERT_TYPES: SeedDessertType[] = [
     renderer: "eclair",
     categorySlug: "ekleri",
     description:
-      "Авторски еклери — пълнеж, глазура, декорация и количество по ваш избор.",
+      "Авторски еклери — пълнеж, глазура, декорация и количество по Ваш избор.",
     demoBasePriceCents: 1800,
     groups: [
       {
@@ -745,7 +745,7 @@ export const DESSERT_TYPES: SeedDessertType[] = [
     renderer: "macaron",
     categorySlug: "makaroni",
     description:
-      "Френски макарони — цветова палитра, пълнеж и опаковка по ваш избор.",
+      "Френски макарони — цветова палитра, пълнеж и опаковка по Ваш избор.",
     groups: [
       {
         key: "quantity",
@@ -1280,7 +1280,7 @@ export const DESSERT_TYPES: SeedDessertType[] = [
     renderer: "generic",
     categorySlug: "desertni-kutii",
     description:
-      "Комбинация от няколко десерта с единна визия за вашето събитие.",
+      "Комбинация от няколко десерта с единна визия за Вашето събитие.",
     groups: [
       {
         key: "people",
@@ -1459,7 +1459,7 @@ export const DEMO_PRODUCTS: {
     name: "Декорирани бисквити по тема",
     categorySlug: "dekorirani-biskviti",
     dessertTypeSlug: "biskviti",
-    shortDescription: "Ръчно декорирани с айсинг по ваша тема.",
+    shortDescription: "Ръчно декорирани с айсинг по Ваша тема.",
     description:
       "Бисквити с ръчна декорация от айсинг — форма, цветове и надписи според повода.",
     isCustomizable: true,
@@ -1500,7 +1500,7 @@ export const DEMO_PRODUCTS: {
     dessertTypeSlug: "sladak-bar",
     shortDescription: "Комбинация от няколко десерта с единна визия.",
     description:
-      "Подбор от мини торти, еклери, макарони и бисквити с обща цветова концепция за вашето събитие.",
+      "Подбор от мини торти, еклери, макарони и бисквити с обща цветова концепция за Вашето събитие.",
     isCustomizable: true,
   },
 ];

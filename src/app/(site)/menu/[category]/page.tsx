@@ -99,7 +99,7 @@ export default async function CategoryPage({ params }: Params) {
           {products.length === 0 ? (
             <EmptyState
               title="Все още няма добавени предложения"
-              description="Можете да опишете идеята си директно през формата за поръчка — тя се изработва по ваша заявка."
+              description="Можете да опишете идеята си директно през формата за поръчка — тя се изработва по Ваша заявка."
               action={
                 <ButtonLink href="/order?mode=custom" variant="rose">
                   Създай персонална поръчка

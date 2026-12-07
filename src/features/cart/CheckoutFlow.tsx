@@ -387,7 +387,7 @@ export function CheckoutFlow({ data }: { data: CheckoutData }) {
             {/* --------------------------------------------- Delivery */}
             <section className="mt-12 border-t border-line pt-7">
               <Label>Получаване</Label>
-              <h2 className="display-3 mb-7 mt-4">Как да стигне до вас?</h2>
+              <h2 className="display-3 mb-7 mt-4">Как да стигне до Вас?</h2>
               {noMethod ? (
                 <ErrorNotice title="Няма общ начин на получаване">
                   {blockerNotes.map((note) => (
@@ -429,7 +429,7 @@ export function CheckoutFlow({ data }: { data: CheckoutData }) {
             {/* --------------------------------------------- Customer */}
             <section className="mt-12 border-t border-line pt-7">
               <Label>Вашите данни</Label>
-              <h2 className="display-3 mt-4">Как да се свържем с вас?</h2>
+              <h2 className="display-3 mt-4">Как да се свържем с Вас?</h2>
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 <Field label="Име" required error={errors.customerName} htmlFor="customer-name">
                   <Input
@@ -599,7 +599,7 @@ function SuccessScreen({
           <span className="mx-auto flex size-14 items-center justify-center rounded-full border border-positive/30 bg-positive-soft text-positive">
             <CheckCircle2 size={30} aria-hidden="true" />
           </span>
-          <h1 className="display-2 mt-6">Получихме вашата поръчка</h1>
+          <h1 className="display-2 mt-6">Получихме Вашата поръчка</h1>
           <p className="mt-4 text-[1rem] text-ink-soft">Номер на поръчката</p>
           <p className="numeral mt-2 font-[family-name:var(--font-display)] text-[2.2rem] tracking-[0.02em]">
             {orderNumber}
