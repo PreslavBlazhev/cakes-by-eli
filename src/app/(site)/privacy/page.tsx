@@ -40,7 +40,7 @@ export default async function PrivacyPage() {
           <div className="max-w-[68ch] border-t border-line pt-10">
             <div className="space-y-8 text-[0.97rem] leading-relaxed text-ink-soft [&_h2]:text-ink [&_li]:text-ink-soft">
               <section>
-                <h2 className="display-3">1. Кой обработва данните ви</h2>
+                <h2 className="display-3">1. Кой обработва данните Ви</h2>
                 <p className="mt-3">
                   Администратор на личните данни е{" "}
                   <strong className="text-ink">
@@ -109,7 +109,7 @@ export default async function PrivacyPage() {
                 <h2 className="display-3">Бисквитки и статистика</h2>
                 <p className="mt-3">
                   Не използваме рекламни бисквитки. Технически необходими са
-                  бисквитката, която помни избора ви за бисквитки
+                  бисквитката, която помни избора Ви за бисквитки
                   (<code>cbe_cookie_consent</code>, 180 дни), и бисквитката за
                   вход в административния панел, достъпна само за собственика.
                 </p>
@@ -121,7 +121,7 @@ export default async function PrivacyPage() {
                   кликове върху телефон, имейл и социални мрежи и факта, че е
                   изпратена поръчка. Не изпращаме към Google имена, телефони,
                   имейли или съдържание от формата за поръчка. Основание е
-                  вашето съгласие, което можете да оттеглите по всяко време
+                  Вашето съгласие, което можете да оттеглите по всяко време
                   чрез „Настройки за бисквитки“ в долната част на всяка
                   страница.
                 </p>
@@ -131,7 +131,7 @@ export default async function PrivacyPage() {
                 <h2 className="display-3">3. Защо ги обработваме</h2>
                 <ul className="mt-3 list-disc space-y-1.5 pl-5">
                   <li>
-                    за да отговорим на вашето запитване и да потвърдим поръчката
+                    за да отговорим на Вашето запитване и да потвърдим поръчката
                     (изпълнение на договор или стъпки преди сключването му);
                   </li>
                   <li>
@@ -151,7 +151,7 @@ export default async function PrivacyPage() {
               <section>
                 <h2 className="display-3">4. На кого ги предаваме</h2>
                 <p className="mt-3">
-                  Данните ви не се продават и не се предоставят за маркетингови
+                  Данните Ви не се продават и не се предоставят за маркетингови
                   цели. Предаваме ги само когато е необходимо:
                 </p>
                 <ul className="mt-3 list-disc space-y-1.5 pl-5">
@@ -186,7 +186,7 @@ export default async function PrivacyPage() {
                   контакти.
                 </p>
                 <p className="mt-2">
-                  Ако смятате, че правата ви са нарушени, можете да подадете
+                  Ако смятате, че правата Ви са нарушени, можете да подадете
                   жалба до Комисията за защита на личните данни.
                 </p>
               </section>

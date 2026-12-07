@@ -31,7 +31,7 @@ export async function generateMetadata(): Promise<Metadata> {
     openGraph: {
       title: `Поръчка · ${settings.businessName}`,
       description:
-        "Изберете вид, вкус, размер, цветове и декорация и вижте как вашият десерт се променя в реално време.",
+        "Изберете вид, вкус, размер, цветове и декорация и вижте как Вашият десерт се променя в реално време.",
       url: "/order",
     },
   };

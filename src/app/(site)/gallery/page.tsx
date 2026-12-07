@@ -79,14 +79,14 @@ export default async function GalleryPage() {
             <div>
               <Label tone="light">Вашият проект</Label>
               <h2 className="display-2 mt-5 text-paper">
-                Харесва ви
+                Харесва Ви
                 <br />
                 <em className="display-italic text-[#e7c9a8]">нещо оттук?</em>
               </h2>
             </div>
             <div className="flex flex-col justify-end gap-8">
               <p className="max-w-[42ch] text-[1.02rem] leading-relaxed text-[#cbbab0]">
-                Всеки проект може да бъде адаптиран към вашия повод, вкус и
+                Всеки проект може да бъде адаптиран към Вашия повод, вкус и
                 цветова гама — или можете да съставите свой от нулата.
               </p>
               <div className="flex flex-wrap gap-3">

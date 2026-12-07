@@ -132,7 +132,7 @@ export function DeliveryPicker({
             </Field>
             <Field
               label="Телефон на получателя"
-              hint="Ако е различен от вашия."
+              hint="Ако е различен от Вашия."
               error={errors["shipping.recipientPhone"]}
               htmlFor="ship-phone"
             >

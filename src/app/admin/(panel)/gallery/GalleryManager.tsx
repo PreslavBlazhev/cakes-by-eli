@@ -48,7 +48,7 @@ export function GalleryManager({
       {demoCount > 0 ? (
         <DemoNotice>
           {demoCount} от изображенията са примерни илюстрации от инсталацията.
-          Заменете ги с реални снимки на вашите десерти.
+          Заменете ги с реални снимки на Вашите десерти.
         </DemoNotice>
       ) : null}
 

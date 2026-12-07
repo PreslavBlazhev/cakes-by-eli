@@ -83,7 +83,7 @@ export function CartTotals({
 
       {totals.hasUnpricedItems && anyPriced ? (
         <p className="mt-3 text-[0.8rem] leading-relaxed text-ink-soft">
-          Продуктите с „цена след уточнение“ не са включени в сумата — ще ви се
+          Продуктите с „цена след уточнение“ не са включени в сумата — ще Ви се
           обадим с цената им.
         </p>
       ) : null}

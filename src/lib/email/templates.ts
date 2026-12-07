@@ -225,7 +225,7 @@ ${section(
 )}
 <tr><td style="padding:24px 30px 30px;">
   <a href="${escapeHtml(data.adminUrl)}" style="display:inline-block;background:#8f4e5d;color:#fffdf9;text-decoration:none;padding:13px 22px;border-radius:999px;font-weight:700;font-size:14px;">Отвори поръчката в Admin Panel</a>
-  <p style="margin:14px 0 0;font-size:12px;color:#9c8a82;">Връзката отваря административния панел и изисква вход с вашия акаунт.</p>
+  <p style="margin:14px 0 0;font-size:12px;color:#9c8a82;">Връзката отваря административния панел и изисква вход с Вашия акаунт.</p>
 </td></tr>
 ${WRAP_CLOSE}`;
 
