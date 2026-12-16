@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CheckCircle2, Loader2, Tag, X } from "lucide-react";
 
+import type { ClientShippingResult } from "@/features/shipping/types";
 import { cn } from "@/lib/cn";
 import { formatPrice } from "@/lib/format";
 import { normalizePromoCode } from "./pricing";
@@ -17,17 +18,27 @@ export function CartTotals({
   quote,
   loading,
   deliveryNote,
+  delivery,
+  deliveryLoading = false,
   disclaimer,
 }: {
   quote: CartQuote;
   loading?: boolean;
   /** A line about delivery, e.g. who pays the courier. */
   deliveryNote?: string | null;
+  /**
+   * Econt's price for this cart; undefined when the order is not delivered.
+   * Only a successful one enters the total.
+   */
+  delivery?: ClientShippingResult | null;
+  deliveryLoading?: boolean;
   disclaimer?: string;
 }) {
   const { totals, promo } = quote;
   const applied = promo?.status === "applied";
   const anyPriced = quote.lines.some((line) => line.unitPriceCents !== null);
+  const known = !deliveryLoading && delivery?.ok ? delivery : null;
+  const deliveryCents = known?.paidBy === "receiver" ? known.priceCents : 0;
 
   return (
     <div aria-live="polite" aria-busy={loading || undefined}>
@@ -56,10 +67,19 @@ export function CartTotals({
           </div>
         ) : null}
 
-        {deliveryNote ? (
+        {known ? (
+          <div className="flex items-baseline justify-between gap-4">
+            <dt className="text-ink-soft">Доставка с Еконт</dt>
+            <dd className="numeral font-semibold">
+              {known.paidBy === "sender" ? "За наша сметка" : formatPrice(known.priceCents)}
+            </dd>
+          </div>
+        ) : deliveryLoading || deliveryNote ? (
           <div className="flex items-baseline justify-between gap-4">
             <dt className="text-ink-soft">Доставка</dt>
-            <dd className="text-right text-[0.84rem] text-ink-soft">{deliveryNote}</dd>
+            <dd className="text-right text-[0.84rem] text-ink-soft">
+              {deliveryLoading ? "Изчисляване…" : deliveryNote}
+            </dd>
           </div>
         ) : null}
 
@@ -72,12 +92,16 @@ export function CartTotals({
       </dl>
 
       <div className="mt-5 flex flex-wrap items-baseline justify-between gap-3 border-y border-line-strong bg-cream px-4 py-4">
-        <span className="text-[0.86rem] font-bold">Крайна сума</span>
+        <span className="text-[0.86rem] font-bold">
+          {delivery === undefined || known ? "Крайна сума" : "Сума без доставка"}
+        </span>
         <span className="numeral flex items-center gap-2 font-[family-name:var(--font-display)] text-[1.6rem]">
-          {loading ? (
+          {loading || deliveryLoading ? (
             <Loader2 size={16} aria-hidden="true" className="animate-spin text-ink-faint" />
           ) : null}
-          {anyPriced ? formatPrice(totals.totalCents) : "Цена след уточнение"}
+          {anyPriced
+            ? formatPrice(totals.totalCents + deliveryCents)
+            : "Цена след уточнение"}
         </span>
       </div>
 

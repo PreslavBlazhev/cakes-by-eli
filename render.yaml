@@ -122,6 +122,9 @@ services:
         value: demo
       - key: ECONT_USERNAME
         sync: false
+      - key: ECONT_API_PASSWORD
+        sync: false
+      # Старото име на горната; използва се само ако тя е празна.
       - key: ECONT_PASSWORD
         sync: false
       - key: ECONT_SENDER_NAME

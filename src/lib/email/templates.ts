@@ -10,10 +10,12 @@ import type { FulfillmentMethod, OrderStatus } from "@/lib/labels";
 import type { OrderSnapshot } from "@/features/orders/snapshot";
 import { snapshotTitle } from "@/features/orders/snapshot";
 import {
+  deliveryLabel,
   discountLabel,
   snapshotItemsView,
   snapshotPricingView,
   totalLabel,
+  totalWithDelivery,
 } from "@/features/orders/view";
 
 /**
@@ -152,6 +154,16 @@ function totalsLines(snapshot: OrderSnapshot | null): [string, string][] {
     lines.push(["Доставка и такси", formatPriceOrPending(pricing.feesCents)]);
   }
   lines.push([totalLabel(pricing), formatPriceOrPending(pricing.totalCents)]);
+  if (pricing.delivery) {
+    lines.push([
+      deliveryLabel(pricing.delivery),
+      formatPrice(pricing.delivery.priceCents) ?? "ще бъде потвърдена",
+    ]);
+    const withDelivery = totalWithDelivery(pricing);
+    if (withDelivery !== null) {
+      lines.push(["Общо с доставката", formatPriceOrPending(withDelivery)]);
+    }
+  }
   if (pricing.hasUnpricedItems) {
     lines.push(["Забележка", "Продуктите без цена се остойностяват след уточнение."]);
   }

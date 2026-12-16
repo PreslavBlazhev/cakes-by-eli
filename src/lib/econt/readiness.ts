@@ -1,8 +1,22 @@
-import { econtSenderGaps, env } from "@/lib/env";
-import { econtIsConfigured } from "./client";
+import { econtSenderGaps, env, isProduction } from "@/lib/env";
+import { econtBaseUrlProblem, econtEnvironment, econtIsConfigured } from "./client";
 import { getOffices } from "./nomenclatures";
+import type { SenderConfig } from "./settings";
 
 export type EcontReadiness = { ready: boolean; problems: string[] };
+
+/**
+ * Whether customers may be shown Econt's prices. The demo account answers with
+ * invented tariffs, so on the live site it counts as not configured.
+ */
+export function canQuoteCustomers(sender: SenderConfig): boolean {
+  return (
+    econtIsConfigured() &&
+    econtBaseUrlProblem() === null &&
+    econtSenderGaps(sender).length === 0 &&
+    !(isProduction && econtEnvironment() === "demo")
+  );
+}
 
 /**
  * Whether a waybill can be issued right now, and if not, exactly why.
@@ -11,23 +25,27 @@ export type EcontReadiness = { ready: boolean; problems: string[] };
  * office code must exist in Econt's current office list, otherwise Econt
  * rejects the label only after the owner has filled in the whole form.
  */
-export async function econtReadiness(): Promise<EcontReadiness> {
+export async function econtReadiness(
+  sender: SenderConfig = env,
+): Promise<EcontReadiness> {
   const problems: string[] = [];
 
   if (!econtIsConfigured()) {
     problems.push(
-      "ECONT_USERNAME / ECONT_PASSWORD липсват — товарителници не могат да се създават.",
+      "ECONT_USERNAME / ECONT_API_PASSWORD липсват — товарителници не могат да се създават.",
     );
   }
-  problems.push(...econtSenderGaps());
+  const baseUrl = econtBaseUrlProblem();
+  if (baseUrl) problems.push(baseUrl);
+  problems.push(...econtSenderGaps(sender));
 
-  const officeCode = env.ECONT_SENDER_OFFICE_CODE;
-  if (officeCode && econtIsConfigured()) {
+  const officeCode = sender.ECONT_SENDER_OFFICE_CODE;
+  if (officeCode && econtIsConfigured() && !baseUrl) {
     try {
       const offices = await getOffices();
       if (!offices.some((office) => office.code === officeCode)) {
         problems.push(
-          `ECONT_SENDER_OFFICE_CODE „${officeCode}“ не е намерен сред офисите на Еконт.`,
+          `Офисът на подателя (ECONT_SENDER_OFFICE_CODE) „${officeCode}“ не е намерен сред офисите на Еконт.`,
         );
       }
     } catch {

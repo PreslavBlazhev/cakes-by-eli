@@ -111,6 +111,13 @@ export default async function EditProductPage({ params, searchParams }: Params) 
           shipWidthCm: product.shipWidthCm ? String(product.shipWidthCm) : "",
           shipHeightCm: product.shipHeightCm ? String(product.shipHeightCm) : "",
           packageCount: String(product.packageCount),
+          packExtraWeightKg: product.packExtraWeightKg ?? "",
+          itemLengthCm: product.itemLengthCm ? String(product.itemLengthCm) : "",
+          itemWidthCm: product.itemWidthCm ? String(product.itemWidthCm) : "",
+          itemHeightCm: product.itemHeightCm ? String(product.itemHeightCm) : "",
+          shipSeparately: product.shipSeparately,
+          shipCombinable: product.shipCombinable,
+          shipMethods: product.shipMethods,
           sortOrder: String(product.sortOrder),
         }}
       />

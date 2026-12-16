@@ -20,6 +20,7 @@ import {
   Settings,
   Sliders,
   Tags,
+  Truck,
   X,
 } from "lucide-react";
 
@@ -81,6 +82,7 @@ export function AdminShell({
         { href: "/admin/hours", label: "Работно време", icon: Clock },
         { href: "/admin/exceptions", label: "Почивки", icon: CalendarX2 },
         { href: "/admin/announcements", label: "Съобщения", icon: Megaphone },
+        { href: "/admin/econt", label: "Еконт", icon: Truck },
       ],
     },
   ];
@@ -241,6 +243,7 @@ function titleFor(pathname: string): string {
     ["/admin/hours", "Работно време"],
     ["/admin/exceptions", "Почивки и изключения"],
     ["/admin/announcements", "Съобщения"],
+    ["/admin/econt", "Еконт"],
   ];
   for (const [prefix, label] of map) {
     if (pathname.startsWith(prefix)) return label;

@@ -14,6 +14,10 @@ import { useToast } from "@/components/ui/Toast";
 import { AttachmentPicker } from "@/features/order/AttachmentPicker";
 import { DeliveryPicker, EMPTY_SHIPPING } from "@/features/order/DeliveryPicker";
 import type { ShippingDetails } from "@/features/order/DeliveryPicker";
+import { setShippingChoice, useShippingChoice } from "@/features/shipping/store";
+import { isEcontMethod } from "@/features/shipping/types";
+import type { ClientShippingResult } from "@/features/shipping/types";
+import { useShippingQuote } from "@/features/shipping/useShippingQuote";
 import { track } from "@/lib/analytics";
 import { formatPrice } from "@/lib/format";
 import type { FulfillmentMethod } from "@/lib/labels";
@@ -32,6 +36,11 @@ export type CheckoutData = {
   phone: string;
   businessName: string;
   econtEnabled: boolean;
+  /** What to tell the customer about the parcel, from „Настройки → Еконт“. */
+  sms: boolean;
+  review: boolean;
+  /** Null until the owner has approved the wording. */
+  returnNotice: string | null;
   maxFiles: number;
   maxFileMb: number;
 };
@@ -58,8 +67,31 @@ export function CheckoutFlow({ data }: { data: CheckoutData }) {
   const [customerEmail, setCustomerEmail] = useState("");
   const [preferredContact, setPreferredContact] =
     useState<keyof typeof PREFERRED_CONTACT_LABELS>("PHONE");
-  const [requestedMethod, setMethod] = useState<FulfillmentMethod>("PICKUP");
-  const [shipping, setShipping] = useState<ShippingDetails>(EMPTY_SHIPPING);
+  // Until something is chosen here, the choice from the cart applies.
+  const choice = useShippingChoice();
+  const [pickedMethod, setPickedMethod] = useState<FulfillmentMethod | null>(null);
+  const requestedMethod: FulfillmentMethod = pickedMethod ?? choice.method ?? "PICKUP";
+  const [editedShipping, setEditedShipping] = useState<ShippingDetails | null>(null);
+  const shipping: ShippingDetails = editedShipping ?? {
+    ...EMPTY_SHIPPING,
+    cityId: choice.cityId,
+    cityName: choice.cityName,
+    postCode: choice.postCode,
+  };
+  const setMethod = (next: FulfillmentMethod) => {
+    setPickedMethod(next);
+    if (isEcontMethod(next)) setShippingChoice({ method: next });
+  };
+  const setShipping = (next: ShippingDetails) => {
+    setEditedShipping(next);
+    if (next.cityId !== shipping.cityId) {
+      setShippingChoice({
+        cityId: next.cityId || null,
+        cityName: next.cityName,
+        postCode: next.postCode,
+      });
+    }
+  };
   const [files, setFiles] = useState<File[]>([]);
   const [consent, setConsent] = useState(false);
   const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
@@ -96,6 +128,36 @@ export function CheckoutFlow({ data }: { data: CheckoutData }) {
   const method: FulfillmentMethod = methods.includes(requestedMethod)
     ? requestedMethod
     : (methods[0] ?? "PICKUP");
+
+  const econtMethod = data.econtEnabled && isEcontMethod(method) ? method : null;
+  const shippingQuote = useShippingQuote({
+    items: cart.lines.map(({ productId, quantity }) => ({ productId, quantity })),
+    promoCode: cart.promoCode,
+    methods: econtMethod ? [econtMethod] : [],
+    cityId: quote ? shipping.cityId : null,
+    officeCode:
+      econtMethod === "ECONT_ADDRESS" ? undefined : shipping.officeCode || undefined,
+  });
+  // The submit may come back with a newer price. It holds for exactly the
+  // delivery that was submitted and is dropped with the next change.
+  const [submittedKey, setSubmittedKey] = useState("");
+  const corrected =
+    state.status === "error" && !pending && submittedKey === shippingQuote.key
+      ? (state.shipping ?? null)
+      : null;
+  const delivery: ClientShippingResult | null = !econtMethod
+    ? null
+    : corrected
+      ? corrected
+      : shippingQuote.error
+        ? { ok: false, code: "API_UNAVAILABLE", message: shippingQuote.error }
+        : (shippingQuote.results?.[econtMethod] ?? null);
+  // A price missing because of our own data does not stop the order.
+  const deliveryPending =
+    delivery?.ok === false &&
+    (delivery.code === "INCOMPLETE_PRODUCT" || delivery.code === "NOT_CONFIGURED");
+  const deliveryProblem =
+    delivery?.ok === false && !deliveryPending ? delivery.message : null;
 
   const blockedReason = fulfillmentDate
     ? (data.blockedDates.find((b) => b.date === fulfillmentDate)?.reason ?? null)
@@ -183,10 +245,13 @@ export function CheckoutFlow({ data }: { data: CheckoutData }) {
       if (!shipping.cityId) next["shipping.cityName"] = "Моля, изберете населено място.";
       if (method === "ECONT_OFFICE" && !shipping.officeCode)
         next["shipping.officeCode"] = "Моля, изберете офис.";
+      if (method === "ECONT_APS" && !shipping.officeCode)
+        next["shipping.officeCode"] = "Моля, изберете Еконтомат.";
+      if (shipping.cityId && deliveryProblem) next["shipping.price"] = deliveryProblem;
       if (
         method === "ECONT_ADDRESS" &&
         !(shipping.street && shipping.streetNum) &&
-        !shipping.other
+        !(shipping.other || shipping.block)
       )
         next["shipping.street"] =
           "Посочете улица и номер или попълнете допълнително описание.";
@@ -210,6 +275,7 @@ export function CheckoutFlow({ data }: { data: CheckoutData }) {
       promoCode: cart.promoCode,
       idempotencyKey,
       expectedTotalCents: quote.totals.totalCents,
+      expectedShippingCents: delivery?.ok ? delivery.priceCents : null,
       fulfillmentDate: fulfillmentDate || undefined,
       occasion,
       notes,
@@ -228,9 +294,19 @@ export function CheckoutFlow({ data }: { data: CheckoutData }) {
     return formData;
   }
 
-  const blockerNotes = (["PICKUP", "ECONT_OFFICE"] as const)
-    .filter((m) => quote.fulfillment.blockers[m]?.length)
-    .map((m) => fulfillmentBlockerMessage(m, quote.fulfillment.blockers[m]!));
+  const { blockers, notes: methodNotes } = quote.fulfillment;
+  const allMethods = ["PICKUP", "ECONT_OFFICE", "ECONT_ADDRESS", "ECONT_APS"] as const;
+  const blockerNotes = [
+    ...new Set(
+      allMethods
+        .filter((m) => blockers[m]?.length)
+        .map((m) => fulfillmentBlockerMessage(m, blockers[m]!)),
+    ),
+  ];
+  // What the shop does not offer at all is left out, not shown as disabled.
+  const options = allMethods.filter(
+    (m) => m === "PICKUP" || methods.includes(m) || blockers[m]?.length || methodNotes[m],
+  );
 
   return (
     <form
@@ -240,6 +316,7 @@ export function CheckoutFlow({ data }: { data: CheckoutData }) {
         const built = buildFormData();
         if (!built) return;
         submitting.current = true;
+        setSubmittedKey(shippingQuote.key);
         for (const key of [...formData.keys()]) formData.delete(key);
         for (const [key, value] of built.entries()) formData.append(key, value);
         formAction(formData);
@@ -256,6 +333,9 @@ export function CheckoutFlow({ data }: { data: CheckoutData }) {
               <p>Моля, проверете отбелязаните полета по-долу.</p>
               {clientErrors.items ? <p>{clientErrors.items}</p> : null}
               {clientErrors.promoCode ? <p>{clientErrors.promoCode}</p> : null}
+              {clientErrors["shipping.price"] ? (
+                <p>{clientErrors["shipping.price"]}</p>
+              ) : null}
               {clientErrors.fulfillmentMethod ? (
                 <p>{clientErrors.fulfillmentMethod}</p>
               ) : null}
@@ -406,9 +486,65 @@ export function CheckoutFlow({ data }: { data: CheckoutData }) {
                     value={shipping}
                     onChange={setShipping}
                     availableMethods={methods}
+                    options={options}
+                    notes={methodNotes}
                     errors={errors}
                     econtEnabled={data.econtEnabled}
                   />
+                  {econtMethod ? (
+                    <div className="mt-4 space-y-3 text-[0.86rem] leading-relaxed text-ink-soft">
+                      <div aria-live="polite">
+                        {!shipping.cityId ? (
+                          <p>Изберете населено място, за да изчислите цената за доставка.</p>
+                        ) : shippingQuote.loading ? (
+                          <p className="flex items-center gap-2">
+                            <Loader2 size={15} aria-hidden="true" className="animate-spin" />
+                            Изчисляваме цената за доставка…
+                          </p>
+                        ) : delivery?.ok ? (
+                          <p className="text-ink">
+                            Доставка:{" "}
+                            <strong className="numeral">
+                              {delivery.paidBy === "sender"
+                                ? "за наша сметка"
+                                : formatPrice(delivery.priceCents)}
+                            </strong>
+                            {delivery.paidBy === "receiver"
+                              ? ". Плаща се на Еконт при получаване."
+                              : "."}
+                            {delivery.parcelCount > 1
+                              ? ` Поръчката пътува в ${delivery.parcelCount} пратки.`
+                              : ""}
+                          </p>
+                        ) : deliveryProblem ? (
+                          <div className="text-danger">
+                            <p className="font-semibold">{deliveryProblem}</p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSubmittedKey("");
+                                shippingQuote.retry();
+                              }}
+                              className="mt-1 min-h-10 font-semibold underline underline-offset-4"
+                            >
+                              Опитайте отново
+                            </button>
+                          </div>
+                        ) : delivery?.ok === false ? (
+                          <p>{delivery.message}</p>
+                        ) : null}
+                      </div>
+                      {data.sms ? (
+                        <p>Еконт известява получателя със SMS за пратката.</p>
+                      ) : null}
+                      {data.review && econtMethod !== "ECONT_APS" ? (
+                        <p>Можете да прегледате пратката, преди да я платите.</p>
+                      ) : null}
+                      {data.returnNotice ? (
+                        <p className="whitespace-pre-line">{data.returnNotice}</p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {blockerNotes.length > 0 ? (
                     <div className="mt-4 space-y-1 border-l-2 border-info bg-info-soft px-4 py-3 text-[0.84rem] text-info">
                       {blockerNotes.map((note) => (
@@ -529,10 +665,16 @@ export function CheckoutFlow({ data }: { data: CheckoutData }) {
                 <CartTotals
                   quote={quote}
                   loading={loading}
+                  delivery={econtMethod ? delivery : undefined}
+                  deliveryLoading={shippingQuote.loading}
                   deliveryNote={
                     method === "PICKUP"
                       ? "Вземане на място — без такса"
-                      : "По тарифа на Еконт, плаща се от получателя"
+                      : !shipping.cityId
+                        ? "Изберете населено място"
+                        : deliveryPending
+                          ? "Ще бъде потвърдена"
+                          : "Няма изчислена цена"
                   }
                   disclaimer={data.disclaimer}
                 />
@@ -542,7 +684,9 @@ export function CheckoutFlow({ data }: { data: CheckoutData }) {
                   variant="rose"
                   size="lg"
                   fullWidth
-                  disabled={pending || loading || noMethod || unavailable}
+                  disabled={
+                    pending || loading || noMethod || unavailable || shippingQuote.loading
+                  }
                 >
                   {pending ? (
                     <>

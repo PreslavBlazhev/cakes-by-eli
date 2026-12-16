@@ -13,7 +13,11 @@ import type {
   PricingProduct,
   PromoDefinition,
 } from "@/features/cart/pricing";
+import { econtEnvironment } from "@/lib/econt/client";
+import { shopMethods } from "@/lib/econt/settings";
+import type { EcontSettings } from "@/lib/econt/settings";
 import { ORDERABLE_AVAILABILITY } from "@/lib/labels";
+import { getEcontSettings } from "@/server/queries/econt-settings";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -24,6 +28,9 @@ export type ServerPricingProduct = PricingProduct & {
   shipWidthCm: number | null;
   shipHeightCm: number | null;
   packageCount: number;
+  packExtraWeightKg: string | null;
+  shipSeparately: boolean;
+  shipCombinable: boolean;
 };
 
 /**
@@ -58,6 +65,10 @@ export async function loadPricingProducts(
       shipWidthCm: products.shipWidthCm,
       shipHeightCm: products.shipHeightCm,
       packageCount: products.packageCount,
+      packExtraWeightKg: products.packExtraWeightKg,
+      shipSeparately: products.shipSeparately,
+      shipCombinable: products.shipCombinable,
+      shipMethods: products.shipMethods,
     })
     .from(products)
     .innerJoin(categories, eq(products.categoryId, categories.id))
@@ -95,6 +106,10 @@ export async function loadPricingProducts(
       shipWidthCm: row.shipWidthCm,
       shipHeightCm: row.shipHeightCm,
       packageCount: row.packageCount,
+      packExtraWeightKg: row.packExtraWeightKg,
+      shipSeparately: row.shipSeparately,
+      shipCombinable: row.shipCombinable,
+      shipMethods: row.shipMethods,
     });
   }
 
@@ -143,9 +158,10 @@ export async function serverQuote(
   promoCode: string | null | undefined,
   now: Date = new Date(),
 ) {
-  const [productMap, promo] = await Promise.all([
+  const [productMap, promo, shippingSettings] = await Promise.all([
     loadPricingProducts(lines.map((line) => line.productId)),
     loadPromo(promoCode),
+    getEcontSettings(),
   ]);
   const quote = quoteCart({
     lines,
@@ -154,14 +170,23 @@ export async function serverQuote(
     promo,
     now,
   });
-  return { ...quote, productMap, promoDefinition: promo };
+  return { ...quote, productMap, promoDefinition: promo, shippingSettings };
+}
+
+/** Delivery methods for these lines, under the shop's own Econt settings. */
+export function quoteFulfillment(
+  lines: Parameters<typeof cartFulfillment>[0],
+  settings: EcontSettings,
+) {
+  const shop = shopMethods(settings, econtEnvironment());
+  return { ...cartFulfillment(lines, shop.methods), notes: shop.notes };
 }
 
 /** The part of a server quote the browser may see. */
 export function toClientQuote(
   quote: Awaited<ReturnType<typeof serverQuote>>,
 ): import("@/features/cart/types").CartQuote {
-  const fulfillment = cartFulfillment(quote.lines);
+  const fulfillment = quoteFulfillment(quote.lines, quote.shippingSettings);
   return {
     lines: quote.lines.map((line) => ({
       productId: line.product.id,

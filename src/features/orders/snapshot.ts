@@ -33,6 +33,15 @@ export type OrderSnapshotPricing = {
     label: string;
     eligibleCents: number;
   } | null;
+  /** Econt delivery as calculated at submission; missing on older orders. */
+  delivery?: OrderDelivery | null;
+};
+
+/** `priceCents` null = the price is confirmed later. */
+export type OrderDelivery = {
+  priceCents: number | null;
+  paidBy: "receiver" | "sender";
+  parcelCount: number;
 };
 
 export type OrderSnapshot = {

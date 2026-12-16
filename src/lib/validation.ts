@@ -80,9 +80,42 @@ export const shippingSchema = z.object({
   street: trimmed.max(120).optional().default(""),
   streetNum: trimmed.max(20).optional().default(""),
   other: trimmed.max(240).optional().default(""),
+  /** Joined into `other` on the server — Econt has one field for all of it. */
+  block: trimmed.max(20).optional().default(""),
+  entrance: trimmed.max(10).optional().default(""),
+  floor: trimmed.max(10).optional().default(""),
+  apartment: trimmed.max(10).optional().default(""),
   officeCode: trimmed.max(20).optional().default(""),
-  officeName: trimmed.max(160).optional().default(""),
+  officeName: trimmed.max(400).optional().default(""),
 });
+
+type AddressDetails = {
+  other?: string;
+  block?: string;
+  entrance?: string;
+  floor?: string;
+  apartment?: string;
+};
+
+/** „бл. 5, вх. А, ет. 3, ап. 12, звънецът не работи“ */
+export function composeAddressDetails(value: AddressDetails): string {
+  return [
+    value.block ? `бл. ${value.block}` : "",
+    value.entrance ? `вх. ${value.entrance}` : "",
+    value.floor ? `ет. ${value.floor}` : "",
+    value.apartment ? `ап. ${value.apartment}` : "",
+    value.other ?? "",
+  ]
+    .filter(Boolean)
+    .join(", ")
+    .slice(0, 240);
+}
+
+/** SMS notifications only reach Bulgarian mobile numbers. */
+export function isBgMobile(phone: string): boolean {
+  const e164 = normalizeBgPhone(phone);
+  return e164 !== null && /^\+359(8[789]|9[89])\d{7}$/.test(e164);
+}
 
 export const orderPayloadSchema = z
   .object({
@@ -135,18 +168,24 @@ export type OrderPayload = z.infer<typeof orderPayloadSchema>;
 /** Delivery checks shared by the single-dessert form and the cart checkout. */
 function refineFulfillment(
   value: {
-    fulfillmentMethod: "PICKUP" | "ECONT_OFFICE" | "ECONT_ADDRESS";
+    fulfillmentMethod: "PICKUP" | "ECONT_OFFICE" | "ECONT_ADDRESS" | "ECONT_APS";
     shipping?: z.infer<typeof shippingSchema>;
   },
   ctx: z.RefinementCtx,
 ) {
   {
-    if (value.fulfillmentMethod === "ECONT_OFFICE") {
+    if (
+      value.fulfillmentMethod === "ECONT_OFFICE" ||
+      value.fulfillmentMethod === "ECONT_APS"
+    ) {
       if (!value.shipping?.officeCode) {
         ctx.addIssue({
           code: "custom",
           path: ["shipping", "officeCode"],
-          message: "Моля, изберете офис на Еконт.",
+          message:
+            value.fulfillmentMethod === "ECONT_APS"
+              ? "Моля, изберете Еконтомат."
+              : "Моля, изберете офис на Еконт.",
         });
       }
     }
@@ -162,7 +201,7 @@ function refineFulfillment(
       const hasStreet = Boolean(
         value.shipping?.street && value.shipping?.streetNum,
       );
-      const hasOther = Boolean(value.shipping?.other);
+      const hasOther = Boolean(value.shipping && composeAddressDetails(value.shipping));
       if (!hasStreet && !hasOther) {
         ctx.addIssue({
           code: "custom",
@@ -218,6 +257,8 @@ export const cartOrderPayloadSchema = z
       .max(80)
       .regex(/^[A-Za-z0-9_-]+$/),
     expectedTotalCents: z.number().int().min(0).nullable().optional(),
+    /** The delivery price on screen — compared with a fresh one, never used. */
+    expectedShippingCents: z.number().int().min(0).nullable().optional(),
 
     fulfillmentDate: fulfillmentDateSchema.optional(),
     occasion: trimmed.max(120).optional().default(""),
@@ -229,7 +270,7 @@ export const cartOrderPayloadSchema = z
     preferredContact: z.enum(["PHONE", "EMAIL", "VIBER"]).default("PHONE"),
 
     fulfillmentMethod: z
-      .enum(["PICKUP", "ECONT_OFFICE", "ECONT_ADDRESS"])
+      .enum(["PICKUP", "ECONT_OFFICE", "ECONT_ADDRESS", "ECONT_APS"])
       .default("PICKUP"),
     shipping: shippingSchema.optional(),
 

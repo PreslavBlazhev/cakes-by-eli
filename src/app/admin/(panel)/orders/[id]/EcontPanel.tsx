@@ -23,12 +23,17 @@ import { Checkbox, Field, Input, OptionCard } from "@/components/ui/form";
 import { Badge } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { formatDate, formatPrice } from "@/lib/format";
+import { formatDate, formatDateTime, formatPrice } from "@/lib/format";
 import type { EcontReadiness } from "@/lib/econt/readiness";
+import { SHIPMENT_STATUS_LABELS } from "@/lib/econt/status";
+import type { ShipmentStatusCode, ShipmentStatusDetails } from "@/lib/econt/status";
+import type { AppliedServices } from "@/lib/econt/types";
 import {
   calculateEcontShipment,
   createEcontShipment,
+  importEcontShipment,
   refreshEcontStatus,
+  releaseEcontLock,
   voidEcontShipmentRecord,
 } from "@/server/admin/econt";
 import type { EcontQuote } from "@/server/admin/econt";
@@ -47,6 +52,34 @@ export type ShipmentView = {
   trackingUpdatedAt: string | null;
   voidedAt: string | null;
   createdAt: string;
+  parcelIndex: number;
+  statusCode: string | null;
+  details: ShipmentStatusDetails | null;
+  applied: AppliedServices | null;
+};
+
+/** One parcel of the order, as it was planned when the order was placed. */
+export type ParcelDefaults = {
+  index: number;
+  /** What is inside; empty for an order that travels whole. */
+  contents: string;
+  weightKg: string;
+  lengthCm: string;
+  widthCm: string;
+  heightCm: string;
+  packCount: string;
+  goodsCents: number | null;
+  quotedCents: number | null;
+};
+
+/** What the saved Econt settings add to every waybill. */
+export type PanelServices = {
+  sms: boolean;
+  review: boolean;
+  noPalletize: boolean;
+  refusalTerms: boolean;
+  /** Wanted in the settings, but not confirmed with Econt for the live account. */
+  refusalUnconfirmed: boolean;
 };
 
 export type ShipmentDefaults = {
@@ -54,7 +87,8 @@ export type ShipmentDefaults = {
   receiverName: string;
   receiverPhone: string;
   receiverEmail: string;
-  deliveryTo: "office" | "address";
+  deliveryTo: "office" | "address" | "aps";
+  deliveryPayer: "receiver" | "sender";
   officeCode: string;
   officeName: string;
   cityId: string;
@@ -64,8 +98,6 @@ export type ShipmentDefaults = {
   street: string;
   streetNum: string;
   other: string;
-  packCount: string;
-  weightKg: string;
   description: string;
 };
 
@@ -82,17 +114,22 @@ const CONFIRMATIONS = new Set(["codConfirmed", "confirmDuplicate"]);
  */
 export function EcontPanel({
   shipments,
+  parcels,
+  unknownParcels,
+  services,
   defaults,
   readiness,
-  estimatedPriceCents,
   priceIsEstimate,
   environment,
   trackingBaseUrl,
 }: {
   shipments: ShipmentView[];
+  parcels: ParcelDefaults[];
+  /** Parcels whose last attempt ended without an answer from Econt. */
+  unknownParcels: number[];
+  services: PanelServices;
   defaults: ShipmentDefaults;
   readiness: EcontReadiness;
-  estimatedPriceCents: number | null;
   priceIsEstimate: boolean;
   environment: string;
   trackingBaseUrl: string;
@@ -103,14 +140,25 @@ export function EcontPanel({
   const [paymentMode, setPaymentMode] = useState<"cod" | "prepaid" | "">("");
   const [codAmount, setCodAmount] = useState("");
   const [quote, setQuote] = useState<EcontQuote | null>(null);
-  const active = shipments.filter((s) => !s.voidedAt);
-  const referencePrice = formatPrice(estimatedPriceCents);
+  const [payer, setPayer] = useState(defaults.deliveryPayer);
+  const [parcelIndex, setParcelIndex] = useState(0);
+  const parcel = parcels.find((p) => p.index === parcelIndex) ?? parcels[0];
+  const active = shipments.filter((s) => !s.voidedAt && s.parcelIndex === parcel.index);
+  const referencePrice = formatPrice(parcel.goodsCents);
+  const parcelName = (index: number) =>
+    parcels.length > 1 ? `Пратка ${index + 1} от ${parcels.length}` : "Пратката";
 
-  const openForm = () => {
+  const openForm = (index: number) => {
+    const next = parcels.find((p) => p.index === index) ?? parcels[0];
+    setParcelIndex(index);
     setQuote(null);
     setPaymentMode("");
-    setCodAmount("");
+    // An agreed price is prefilled; an estimate is left for the owner.
+    setCodAmount(
+      next.goodsCents && !priceIsEstimate ? (next.goodsCents / 100).toFixed(2) : "",
+    );
     setDeliveryTo(defaults.deliveryTo);
+    setPayer(defaults.deliveryPayer);
     setOpen(true);
   };
 
@@ -123,15 +171,17 @@ export function EcontPanel({
           : undefined
       }
       actions={
-        <button
-          type="button"
-          onClick={openForm}
-          disabled={!configured}
-          className="inline-flex min-h-10 items-center gap-2 rounded-[3px] bg-ink px-4 text-[0.86rem] font-semibold text-paper transition-colors hover:bg-cocoa disabled:opacity-50"
-        >
-          <Truck size={15} aria-hidden="true" />
-          Създай товарителница
-        </button>
+        parcels.length === 1 ? (
+          <button
+            type="button"
+            onClick={() => openForm(parcels[0].index)}
+            disabled={!configured || unknownParcels.length > 0}
+            className={GENERATE_CLASS}
+          >
+            <Truck size={15} aria-hidden="true" />
+            Генерирай товарителница
+          </button>
+        ) : undefined
       }
     >
       {!configured ? (
@@ -146,6 +196,51 @@ export function EcontPanel({
             </ul>
           </div>
         </div>
+      ) : null}
+
+      {unknownParcels.map((index) => (
+        <UnknownOutcome
+          key={index}
+          orderId={defaults.orderId}
+          parcelIndex={index}
+          name={parcelName(index)}
+        />
+      ))}
+
+      {parcels.length > 1 ? (
+        <ul className="mb-4 divide-y divide-line border-y border-line">
+          {parcels.map((p) => {
+            const issued = shipments.some((s) => !s.voidedAt && s.parcelIndex === p.index);
+            return (
+              <li
+                key={p.index}
+                className="flex flex-wrap items-center justify-between gap-3 py-3 text-[0.86rem]"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold">{parcelName(p.index)}</p>
+                  <p className="text-ink-soft">{p.contents}</p>
+                  <p className="text-ink-soft">
+                    {p.weightKg} кг, {p.lengthCm} × {p.widthCm} × {p.heightCm} см
+                    {p.quotedCents !== null ? `, ${formatPrice(p.quotedCents)}` : ""}
+                  </p>
+                </div>
+                {issued ? (
+                  <Badge tone="positive">Има товарителница</Badge>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openForm(p.index)}
+                    disabled={!configured || unknownParcels.includes(p.index)}
+                    className={GENERATE_CLASS}
+                  >
+                    <Truck size={15} aria-hidden="true" />
+                    Генерирай товарителница
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       ) : null}
 
       {shipments.length === 0 ? (
@@ -172,6 +267,9 @@ export function EcontPanel({
                   {shipment.environment === "demo" ? (
                     <Badge tone="warning">Демо</Badge>
                   ) : null}
+                  {parcels.length > 1 ? (
+                    <Badge tone="muted">{parcelName(shipment.parcelIndex)}</Badge>
+                  ) : null}
                 </div>
               </div>
 
@@ -188,8 +286,16 @@ export function EcontPanel({
                           "няма информация",
                       }
                     : {
-                        label: "Доставка (плаща получателят)",
-                        value: formatPrice(shipment.receiverDueCents) ?? "—",
+                        label:
+                          shipment.applied?.payer === "sender"
+                            ? "Доставка (плаща магазинът)"
+                            : "Доставка (плаща получателят)",
+                        value:
+                          formatPrice(
+                            shipment.applied?.payer === "sender"
+                              ? shipment.totalPriceCents
+                              : shipment.receiverDueCents,
+                          ) ?? "—",
                       },
                   {
                     label: "Наложен платеж",
@@ -207,10 +313,34 @@ export function EcontPanel({
                   },
                   {
                     label: "Статус в Еконт",
-                    value: shipment.trackingStatus ?? "не е проверяван",
+                    value: shipment.trackingUpdatedAt
+                      ? [
+                          shipment.statusCode
+                            ? SHIPMENT_STATUS_LABELS[shipment.statusCode as ShipmentStatusCode]
+                            : null,
+                          shipment.trackingStatus,
+                        ]
+                          .filter((v, i, all) => v && all.indexOf(v) === i)
+                          .join(" · ") || "няма информация"
+                      : "не е проверяван",
+                  },
+                  {
+                    label: "Създадена",
+                    value: formatDateTime(shipment.createdAt),
+                  },
+                  {
+                    label: "Изчислена при поръчката",
+                    value:
+                      formatPrice(
+                        parcels.find((p) => p.index === shipment.parcelIndex)?.quotedCents ??
+                          null,
+                      ) ?? "—",
                   },
                 ]}
               />
+
+              {shipment.applied ? <AppliedList applied={shipment.applied} /> : null}
+              {shipment.details ? <StatusDetails details={shipment.details} /> : null}
 
               <div className="mt-4 flex flex-wrap gap-2">
                 {shipment.pdfUrl ? (
@@ -222,7 +352,7 @@ export function EcontPanel({
                       className="inline-flex min-h-10 items-center gap-2 rounded-[3px] border border-line bg-paper px-4 text-[0.84rem] font-semibold transition-colors hover:border-ink"
                     >
                       <FileText size={14} aria-hidden="true" />
-                      Отвори PDF
+                      Изтегли товарителница
                     </a>
                     <a
                       href={shipment.pdfUrl}
@@ -248,7 +378,7 @@ export function EcontPanel({
                   className="inline-flex min-h-10 items-center gap-2 rounded-[3px] border border-line bg-paper px-4 text-[0.84rem] font-semibold transition-colors hover:border-ink"
                 >
                   <ExternalLink size={14} aria-hidden="true" />
-                  Проследи
+                  Проследи пратката
                 </a>
 
                 <QuickAction
@@ -257,7 +387,7 @@ export function EcontPanel({
                   label={
                     <>
                       <RefreshCw size={14} aria-hidden="true" />
-                      Обнови статуса
+                      Обнови статус
                     </>
                   }
                 />
@@ -281,7 +411,9 @@ export function EcontPanel({
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title="Създаване на товарителница"
+        title={
+          parcels.length > 1 ? `Товарителница: ${parcelName(parcel.index)}` : "Нова товарителница"
+        }
         description="Прегледайте и коригирайте данните, преди пратката да бъде подадена към Еконт."
         size="lg"
       >
@@ -294,6 +426,7 @@ export function EcontPanel({
             // Any edit to the shipment invalidates the price, so only what was
             // priced gets created. The confirmations do not change the price.
             <div
+              key={parcel.index}
               className="space-y-5"
               onChange={(event) => {
                 const name = (event.target as HTMLInputElement).name;
@@ -304,6 +437,9 @@ export function EcontPanel({
               <input type="hidden" name="deliveryTo" value={deliveryTo} />
               <input type="hidden" name="paymentMode" value={paymentMode} />
               <input type="hidden" name="knownShipments" value={active.length} />
+              <input type="hidden" name="parcelIndex" value={parcel.index} />
+              <input type="hidden" name="deliveryPayer" value={payer} />
+              <input type="hidden" name="quotedTotalCents" value={quote?.totalPriceCents ?? ""} />
 
               <section>
                 <h3 className="text-[0.95rem] font-bold">Получател</h3>
@@ -347,7 +483,7 @@ export function EcontPanel({
 
               <section>
                 <h3 className="text-[0.95rem] font-bold">Доставка до</h3>
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                <div className="mt-3 grid gap-2 sm:grid-cols-3">
                   <OptionCard
                     selected={deliveryTo === "office"}
                     title="Офис на Еконт"
@@ -364,12 +500,20 @@ export function EcontPanel({
                       setQuote(null);
                     }}
                   />
+                  <OptionCard
+                    selected={deliveryTo === "aps"}
+                    title="Еконтомат"
+                    onSelect={() => {
+                      setDeliveryTo("aps");
+                      setQuote(null);
+                    }}
+                  />
                 </div>
 
-                {deliveryTo === "office" ? (
+                {deliveryTo !== "address" ? (
                   <div className="mt-3">
                     <Field
-                      label="Код на офиса"
+                      label={deliveryTo === "aps" ? "Код на Еконтомата" : "Код на офиса"}
                       required
                       hint={
                         defaults.officeName
@@ -488,10 +632,36 @@ export function EcontPanel({
                       type="number"
                       step="0.05"
                       min="0.05"
-                      defaultValue={defaults.weightKg}
+                      max="50"
+                      defaultValue={parcel.weightKg}
                       required
                     />
                   </Field>
+                  {(
+                    [
+                      ["lengthCm", "Дължина (см)"],
+                      ["widthCm", "Ширина (см)"],
+                      ["heightCm", "Височина (см)"],
+                    ] as const
+                  ).map(([name, label]) => (
+                    <Field
+                      key={name}
+                      label={label}
+                      required
+                      error={fieldErrors[name]}
+                      htmlFor={`ec-${name}`}
+                    >
+                      <Input
+                        id={`ec-${name}`}
+                        name={name}
+                        type="number"
+                        min="1"
+                        max="300"
+                        defaultValue={parcel[name]}
+                        required
+                      />
+                    </Field>
+                  ))}
                   <Field
                     label="Брой пакети"
                     required
@@ -503,7 +673,7 @@ export function EcontPanel({
                       name="packCount"
                       type="number"
                       min="1"
-                      defaultValue={defaults.packCount}
+                      defaultValue={parcel.packCount}
                       required
                     />
                   </Field>
@@ -542,9 +712,33 @@ export function EcontPanel({
               <section>
                 <h3 className="text-[0.95rem] font-bold">Плащане</h3>
                 <p className="mt-1 text-[0.82rem] text-ink-soft">
-                  Доставката винаги се плаща от получателя. Наложеният платеж е
-                  отделна сума за десерта, която куриерът събира от клиента.
+                  Доставката и наложеният платеж са отделни суми. В наложения
+                  платеж въвеждайте само стойността на продуктите.
                 </p>
+                <div
+                  className="mt-3 grid gap-2 sm:grid-cols-2"
+                  role="radiogroup"
+                  aria-label="Кой плаща доставката"
+                >
+                  <OptionCard
+                    selected={payer === "receiver"}
+                    title="Клиентът плаща доставката"
+                    description="Еконт я събира при получаване."
+                    onSelect={() => {
+                      setPayer("receiver");
+                      setQuote(null);
+                    }}
+                  />
+                  <OptionCard
+                    selected={payer === "sender"}
+                    title="Магазинът плаща доставката"
+                    description="Когато е поета от Вас или клиентът вече я е платил."
+                    onSelect={() => {
+                      setPayer("sender");
+                      setQuote(null);
+                    }}
+                  />
+                </div>
                 <div
                   className="mt-3 grid gap-2 sm:grid-cols-2"
                   role="radiogroup"
@@ -617,7 +811,15 @@ export function EcontPanel({
                 ) : null}
               </section>
 
-              {quote ? <QuoteSummary quote={quote} /> : null}
+              <ServicesNote services={services} aps={deliveryTo === "aps"} />
+
+              {quote ? (
+                <QuoteSummary
+                  quote={quote}
+                  payer={payer}
+                  quotedCents={parcel.quotedCents}
+                />
+              ) : null}
 
               <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
                 {!quote ? (
@@ -630,7 +832,7 @@ export function EcontPanel({
                   onQuote={setQuote}
                 />
                 <SubmitButton pending={pending} disabled={!quote}>
-                  Създай товарителница
+                  Генерирай товарителница
                 </SubmitButton>
               </div>
             </div>
@@ -696,9 +898,182 @@ function CalculateButton({
   );
 }
 
+const GENERATE_CLASS =
+  "inline-flex min-h-10 items-center gap-2 rounded-[3px] bg-ink px-4 text-[0.86rem] font-semibold text-paper transition-colors hover:bg-cocoa disabled:opacity-50";
+
+const SIDES: Record<string, string> = { receiver: "получателят", sender: "подателят" };
+
+/** Econt never answered, so the waybill may or may not exist. */
+function UnknownOutcome({
+  orderId,
+  parcelIndex,
+  name,
+}: {
+  orderId: string;
+  parcelIndex: number;
+  name: string;
+}) {
+  return (
+    <div className="mb-4 space-y-3 border-l-2 border-danger bg-danger-soft px-4 py-3 text-[0.86rem]">
+      <p className="font-semibold text-danger">
+        {name}: няма отговор от Еконт дали товарителницата е създадена.
+      </p>
+      <p>
+        Проверете в e-Econt. Ако е там, въведете номера ѝ. Ако я няма, разрешете
+        нов опит.
+      </p>
+      <ActionForm action={importEcontShipment} className="flex flex-wrap items-end gap-2">
+        {({ pending, fieldErrors }) => (
+          <>
+            <input type="hidden" name="orderId" value={orderId} />
+            <input type="hidden" name="parcelIndex" value={parcelIndex} />
+            <Field
+              label="Номер на товарителница"
+              htmlFor={`import-${parcelIndex}`}
+              error={fieldErrors.shipmentNumber}
+            >
+              <Input id={`import-${parcelIndex}`} name="shipmentNumber" inputMode="numeric" />
+            </Field>
+            <SubmitButton pending={pending} variant="secondary">
+              Добави към поръчката
+            </SubmitButton>
+          </>
+        )}
+      </ActionForm>
+      <ConfirmAction
+        action={releaseEcontLock}
+        hiddenFields={{ orderId, parcelIndex: String(parcelIndex) }}
+        label="Няма я в e-Econt, разреши нов опит"
+        title="Разрешаване на нов опит"
+        message="Проверихте ли в e-Econt, че няма създадена товарителница за тази поръчка? Иначе ще платите две."
+        confirmLabel="Проверих, няма"
+      />
+    </div>
+  );
+}
+
+/** What the saved settings will add, so nothing is applied unseen. */
+function ServicesNote({ services, aps }: { services: PanelServices; aps: boolean }) {
+  const lines = [
+    `SMS известие: ${services.sms ? "да" : "не"}`,
+    `Преглед преди плащане: ${aps ? "не се поддържа за Еконтомат" : services.review ? "да" : "не"}`,
+    `Не палетизирай: ${services.noPalletize ? "като указание и в описанието" : "не"}`,
+    `При отказ получателят плаща двете посоки: ${
+      aps
+        ? "не се поддържа за Еконтомат"
+        : services.refusalTerms
+          ? "да"
+          : services.refusalUnconfirmed
+            ? "не се подава, условията не са потвърдени с Еконт"
+            : "не"
+    }`,
+  ];
+  return (
+    <section>
+      <h3 className="text-[0.95rem] font-bold">Услуги и указания</h3>
+      <ul className="mt-2 space-y-0.5 text-[0.84rem] text-ink-soft">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <p className="mt-1.5 text-[0.78rem] text-ink-soft">
+        Променят се от „Еконт“ в менюто.
+      </p>
+    </section>
+  );
+}
+
+/** What Econt accepted for an issued waybill. */
+function AppliedList({ applied }: { applied: AppliedServices }) {
+  const lines = [
+    applied.sms ? "SMS известие" : null,
+    applied.review ? "Преглед преди плащане" : null,
+    applied.noPalletizeRequested ? "Указание „Не палетизирай“ (изпратено, без потвърждение от Еконт)" : null,
+    applied.rejectOriginalPaySide && applied.rejectReturnPaySide
+      ? `При отказ: изпращането плаща ${SIDES[applied.rejectOriginalPaySide] ?? applied.rejectOriginalPaySide}, връщането — ${SIDES[applied.rejectReturnPaySide] ?? applied.rejectReturnPaySide}${applied.rejectWithoutReview ? ", включително без преглед" : ""}`
+      : null,
+    applied.returnIfNotTakenDays
+      ? `Връщане, ако не бъде потърсена до ${applied.returnIfNotTakenDays} дни`
+      : null,
+    ...applied.warnings.map((warning) => `Бележка от Еконт: ${warning}`),
+  ].filter(Boolean);
+  if (lines.length === 0) return null;
+  return (
+    <ul className="mt-3 space-y-0.5 text-[0.82rem] text-ink-soft">
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** The latest from Econt: money collected, the return parcel, the route. */
+function StatusDetails({ details }: { details: ShipmentStatusDetails }) {
+  const back = details.returnShipment;
+  return (
+    <div className="mt-3 space-y-3 text-[0.82rem]">
+      <p className="text-ink-soft">
+        {details.totalPriceCents !== null
+          ? `Цена при Еконт: ${formatPrice(details.totalPriceCents)}. `
+          : ""}
+        {details.codCollectedAt
+          ? `Наложен платеж: събран ${formatPrice(details.codCollectedCents) ?? ""} на ${formatDateTime(details.codCollectedAt)}. `
+          : ""}
+        {details.codPaidAt
+          ? `Изплатен към Вас ${formatPrice(details.codPaidCents) ?? ""} на ${formatDateTime(details.codPaidAt)}.`
+          : ""}
+      </p>
+      {back ? (
+        <div className="border-l-2 border-warning bg-warning-soft px-4 py-3">
+          <p className="font-bold">Обратна товарителница {back.number}</p>
+          {back.reason ? <p>Причина: {back.reason}</p> : null}
+          {back.econtStatus ? <p>Статус: {back.econtStatus}</p> : null}
+          <p>
+            Цена: {formatPrice(back.totalPriceCents) ?? "няма информация"}
+            {back.receiverDueCents ? `, дължи получателят ${formatPrice(back.receiverDueCents)}` : ""}
+            {back.senderDueCents ? `, дължи подателят ${formatPrice(back.senderDueCents)}` : ""}
+          </p>
+          {back.pdfUrl ? (
+            <a
+              href={back.pdfUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold underline underline-offset-4"
+            >
+              Отвори PDF
+            </a>
+          ) : null}
+        </div>
+      ) : null}
+      {details.events.length > 0 ? (
+        <details>
+          <summary className="cursor-pointer font-semibold">Движение на пратката</summary>
+          <ol className="mt-2 space-y-1 text-ink-soft">
+            {details.events.map((event, index) => (
+              <li key={index}>
+                {[event.at ? formatDateTime(event.at) : "", event.text, event.place]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 /** What Econt quoted, split the way it will actually be collected. */
-function QuoteSummary({ quote }: { quote: EcontQuote }) {
-  const senderPays = (quote.senderDueCents ?? 0) > 0;
+function QuoteSummary({
+  quote,
+  payer,
+  quotedCents,
+}: {
+  quote: EcontQuote;
+  payer: "receiver" | "sender";
+  quotedCents: number | null;
+}) {
+  const senderPays = payer === "receiver" && (quote.senderDueCents ?? 0) > 0;
   return (
     <section className="rounded-[var(--radius-sm)] border border-line bg-surface-sunk px-4 py-3">
       <h3 className="text-[0.95rem] font-bold">Изчисление от Еконт</h3>
@@ -706,8 +1081,22 @@ function QuoteSummary({ quote }: { quote: EcontQuote }) {
         className="mt-2"
         items={[
           {
-            label: "Доставка — плаща получателят",
-            value: formatPrice(quote.receiverDueCents) ?? "—",
+            label:
+              payer === "receiver"
+                ? "Доставка — плаща получателят"
+                : "Доставка — плаща магазинът",
+            value:
+              formatPrice(
+                payer === "receiver" ? quote.receiverDueCents : quote.senderDueCents,
+              ) ?? "—",
+          },
+          {
+            label: "Показана на клиента",
+            value: formatPrice(quotedCents) ?? "—",
+          },
+          {
+            label: "Договорна отстъпка",
+            value: quote.discountPercent ? `${quote.discountPercent}%` : "няма",
           },
           {
             label: "Наложен платеж",

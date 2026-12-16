@@ -49,7 +49,7 @@ export default async function AdminOrdersPage({ searchParams }: SearchParams) {
 
   const methodParam = first(params.method);
   const fulfillmentMethod = (
-    ["PICKUP", "ECONT_OFFICE", "ECONT_ADDRESS"] as const
+    ["PICKUP", "ECONT_OFFICE", "ECONT_ADDRESS", "ECONT_APS"] as const
   ).includes(methodParam as FulfillmentMethod)
     ? (methodParam as FulfillmentMethod)
     : undefined;

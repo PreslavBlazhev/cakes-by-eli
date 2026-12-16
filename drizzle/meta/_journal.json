@@ -57,6 +57,13 @@
       "when": 1795953600000,
       "tag": "0007_cart_promo_food_colourings",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797451200000,
+      "tag": "0008_econt_shipping",
+      "breakpoints": true
     }
   ]
 }

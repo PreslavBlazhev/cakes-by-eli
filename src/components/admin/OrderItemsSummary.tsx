@@ -3,8 +3,10 @@ import { CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatPrice, formatPriceOrPending } from "@/lib/format";
 import {
+  deliveryLabel,
   discountLabel,
   totalLabel,
+  totalWithDelivery,
 } from "@/features/orders/view";
 import type { OrderItemView, OrderPricingView } from "@/features/orders/view";
 
@@ -23,6 +25,7 @@ export function OrderItemsSummary({
   tone?: "admin" | "print";
 }) {
   const print = tone === "print";
+  const withDelivery = totalWithDelivery(pricing);
 
   return (
     <div>
@@ -132,6 +135,23 @@ export function OrderItemsSummary({
             {formatPriceOrPending(pricing.totalCents)}
           </dd>
         </div>
+
+        {pricing.delivery ? (
+          <div className="flex justify-between gap-4">
+            <dt className={print ? "text-[#555]" : "text-ink-soft"}>
+              {deliveryLabel(pricing.delivery)}
+            </dt>
+            <dd className="numeral font-semibold">
+              {formatPrice(pricing.delivery.priceCents) ?? "ще се потвърди"}
+            </dd>
+          </div>
+        ) : null}
+        {withDelivery !== null ? (
+          <div className="flex items-baseline justify-between gap-4">
+            <dt className="font-bold">Общо с доставката</dt>
+            <dd className="numeral font-bold">{formatPrice(withDelivery)}</dd>
+          </div>
+        ) : null}
 
         {pricing.hasUnpricedItems && pricing.totalCents !== null ? (
           <p className={cn("text-[0.8rem]", print ? "text-[#555]" : "text-ink-faint")}>

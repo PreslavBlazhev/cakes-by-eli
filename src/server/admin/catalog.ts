@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { db } from "@/db/client";
 import { categories, productImages, products } from "@/db/schema";
+import { ECONT_METHODS } from "@/features/shipping/types";
 import { normalizeAllergens } from "@/lib/allergens";
 import { normalizeRichText, richTextToPlain } from "@/lib/rich-text";
 import { storeUploadedImage } from "@/lib/storage";
@@ -248,13 +249,61 @@ const productSchema = z.object({
   shipWidthCm: z.string().trim().optional().default(""),
   shipHeightCm: z.string().trim().optional().default(""),
   packageCount: z.coerce.number().int().min(1).max(50).default(1),
+  packExtraWeightKg: z.string().trim().optional().default(""),
+  itemLengthCm: z.string().trim().optional().default(""),
+  itemWidthCm: z.string().trim().optional().default(""),
+  itemHeightCm: z.string().trim().optional().default(""),
+  shipSeparately: z.boolean().default(false),
+  shipCombinable: z.boolean().default(true),
+  shipMethods: z.array(z.enum(ECONT_METHODS)).max(3).default([]),
   sortOrder: z.coerce.number().int().min(0).max(999).default(0),
+}).superRefine((values, ctx) => {
+  // A wrong number is refused, never quietly dropped: the delivery price is
+  // calculated from these.
+  const check = (name: keyof typeof values, max: number, unit: string, zero = false) => {
+    const raw = String(values[name] ?? "").replace(",", ".");
+    if (!raw) return;
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0 || (value === 0 && !zero) || value > max) {
+      ctx.addIssue({
+        code: "custom",
+        path: [name],
+        message: `Въведете число ${zero ? "от 0" : "над 0"} до ${max} ${unit}.`,
+      });
+    }
+  };
+  check("shipWeightKg", 50, "кг");
+  check("packExtraWeightKg", 20, "кг", true);
+  for (const name of [
+    "shipLengthCm",
+    "shipWidthCm",
+    "shipHeightCm",
+    "itemLengthCm",
+    "itemWidthCm",
+    "itemHeightCm",
+  ] as const) {
+    check(name, 300, "см");
+  }
+  if (values.shippingAllowed && values.shipMethods.length === 0) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["shipMethods"],
+      message: "Изберете поне един начин на доставка или изключете Еконт за продукта.",
+    });
+  }
 });
 
 function optionalInt(value: string): number | null {
   if (!value.trim()) return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : null;
+}
+
+/** Whole centimetres, rounded up: rounding down would price the parcel too low. */
+function optionalSize(value: string): number | null {
+  if (!value.trim()) return null;
+  const parsed = Number(value.replace(",", "."));
+  return Number.isFinite(parsed) && parsed > 0 ? Math.ceil(parsed) : null;
 }
 
 function optionalDecimal(value: string): string | null {
@@ -292,6 +341,13 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
       shipWidthCm: formData.get("shipWidthCm") ?? "",
       shipHeightCm: formData.get("shipHeightCm") ?? "",
       packageCount: formData.get("packageCount") ?? 1,
+      packExtraWeightKg: formData.get("packExtraWeightKg") ?? "",
+      itemLengthCm: formData.get("itemLengthCm") ?? "",
+      itemWidthCm: formData.get("itemWidthCm") ?? "",
+      itemHeightCm: formData.get("itemHeightCm") ?? "",
+      shipSeparately: formData.get("shipSeparately") === "on",
+      shipCombinable: formData.get("shipCombinable") === "on",
+      shipMethods: formData.getAll("shipMethods").map(String),
       sortOrder: formData.get("sortOrder") ?? 0,
     });
 
@@ -330,10 +386,17 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
       shippingAllowed: values.shippingAllowed,
       pickupAllowed: values.pickupAllowed,
       shipWeightKg: optionalDecimal(values.shipWeightKg),
-      shipLengthCm: optionalInt(values.shipLengthCm),
-      shipWidthCm: optionalInt(values.shipWidthCm),
-      shipHeightCm: optionalInt(values.shipHeightCm),
+      shipLengthCm: optionalSize(values.shipLengthCm),
+      shipWidthCm: optionalSize(values.shipWidthCm),
+      shipHeightCm: optionalSize(values.shipHeightCm),
       packageCount: values.packageCount,
+      packExtraWeightKg: optionalDecimal(values.packExtraWeightKg),
+      itemLengthCm: optionalSize(values.itemLengthCm),
+      itemWidthCm: optionalSize(values.itemWidthCm),
+      itemHeightCm: optionalSize(values.itemHeightCm),
+      shipSeparately: values.shipSeparately,
+      shipCombinable: values.shipCombinable,
+      shipMethods: values.shipMethods,
       sortOrder: values.sortOrder,
       updatedAt: new Date(),
     };

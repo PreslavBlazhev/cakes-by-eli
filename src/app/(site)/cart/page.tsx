@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { PageHeader } from "@/components/site/PageHeader";
 import { CartView } from "@/features/cart/CartView";
+import { econtIsConfigured } from "@/lib/econt/client";
 import { getSettings } from "@/server/queries/settings";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +39,7 @@ export default async function CartPage() {
       />
       <div className="pb-24">
         <Suspense fallback={null}>
-          <CartView disclaimer={disclaimer} />
+          <CartView disclaimer={disclaimer} econtEnabled={econtIsConfigured()} />
         </Suspense>
       </div>
     </>

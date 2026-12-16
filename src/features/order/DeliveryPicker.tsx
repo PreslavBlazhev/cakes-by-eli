@@ -19,6 +19,10 @@ export type ShippingDetails = {
   street: string;
   streetNum: string;
   other: string;
+  block: string;
+  entrance: string;
+  floor: string;
+  apartment: string;
   officeCode: string;
   officeName: string;
 };
@@ -33,6 +37,10 @@ export const EMPTY_SHIPPING: ShippingDetails = {
   street: "",
   streetNum: "",
   other: "",
+  block: "",
+  entrance: "",
+  floor: "",
+  apartment: "",
   officeCode: "",
   officeName: "",
 };
@@ -62,6 +70,8 @@ export function DeliveryPicker({
   availableMethods,
   errors,
   econtEnabled,
+  options = ["PICKUP", "ECONT_OFFICE", "ECONT_ADDRESS"],
+  notes,
 }: {
   method: FulfillmentMethod;
   onMethodChange: (method: FulfillmentMethod) => void;
@@ -70,8 +80,20 @@ export function DeliveryPicker({
   availableMethods: FulfillmentMethod[];
   errors: Record<string, string>;
   econtEnabled: boolean;
+  /** Methods to show; those outside availableMethods appear disabled. */
+  options?: readonly FulfillmentMethod[];
+  /** Why a method is disabled, when there is more to say than „не е налично“. */
+  notes?: Partial<Record<FulfillmentMethod, string>>;
 }) {
   const needsShipping = method !== "PICKUP";
+
+  // An office is not a parcel locker: the code chosen for one is dropped.
+  const changeMethod = (next: FulfillmentMethod) => {
+    if (next !== method && value.officeCode) {
+      onChange({ ...value, officeCode: "", officeName: "" });
+    }
+    onMethodChange(next);
+  };
 
   const set = useCallback(
     (patch: Partial<ShippingDetails>) => onChange({ ...value, ...patch }),
@@ -84,8 +106,14 @@ export function DeliveryPicker({
         <legend className="text-[0.79rem] font-extrabold text-ink-soft">
           Как ще получите поръчката?
         </legend>
-        <div role="radiogroup" className="mt-2.5 grid gap-2 sm:grid-cols-3">
-          {(["PICKUP", "ECONT_OFFICE", "ECONT_ADDRESS"] as const).map((option) => {
+        <div
+          role="radiogroup"
+          className={cn(
+            "mt-2.5 grid gap-2",
+            options.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2",
+          )}
+        >
+          {options.map((option) => {
             const enabled =
               availableMethods.includes(option) &&
               (option === "PICKUP" || econtEnabled);
@@ -98,10 +126,10 @@ export function DeliveryPicker({
                 title={FULFILLMENT_LABELS[option]}
                 description={
                   !enabled && option !== "PICKUP"
-                    ? "Не е налично за този избор"
+                    ? (notes?.[option] ?? "Не е налично за този избор")
                     : undefined
                 }
-                onSelect={() => onMethodChange(option)}
+                onSelect={() => changeMethod(option)}
               />
             );
           })}
@@ -163,8 +191,10 @@ export function DeliveryPicker({
             error={errors["shipping.cityName"]}
           />
 
-          {method === "ECONT_OFFICE" ? (
+          {method === "ECONT_OFFICE" || method === "ECONT_APS" ? (
             <OfficePicker
+              key={method}
+              lockers={method === "ECONT_APS"}
               cityId={value.cityId}
               selectedCode={value.officeCode}
               onSelect={(office) =>
@@ -227,14 +257,18 @@ function useLookup<T>(kind: string) {
   return { items, loading, error, search, setItems };
 }
 
-function CityPicker({
+export function CityPicker({
   value,
   onSelect,
   error,
+  id = "ship-city",
+  required = true,
 }: {
-  value: ShippingDetails;
+  value: Pick<ShippingDetails, "cityId" | "cityName" | "postCode">;
   onSelect: (city: CityItem) => void;
   error?: string;
+  id?: string;
+  required?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -250,14 +284,14 @@ function CityPicker({
     <div>
       <Field
         label="Населено място"
-        required
+        required={required}
         hint="Изберете от списъка на Еконт."
         error={error}
-        htmlFor="ship-city"
+        htmlFor={id}
       >
         <div className="relative">
           <Input
-            id="ship-city"
+            id={id}
             value={value.cityId ? `${value.cityName} (${value.postCode})` : query}
             placeholder="Започнете да пишете…"
             autoComplete="off"
@@ -318,18 +352,21 @@ function CityPicker({
 }
 
 function OfficePicker({
+  lockers,
   cityId,
   selectedCode,
   onSelect,
   error,
 }: {
+  /** Parcel lockers („Еконтомат“) instead of staffed offices. */
+  lockers: boolean;
   cityId: number | null;
   selectedCode: string;
   onSelect: (office: OfficeItem) => void;
   error?: string;
 }) {
   const { items, loading, error: lookupError, search, setItems } =
-    useLookup<OfficeItem>("offices");
+    useLookup<OfficeItem>(lockers ? "lockers" : "offices");
   const [query, setQuery] = useState("");
 
   useEffect(() => {
@@ -344,7 +381,8 @@ function OfficePicker({
   if (!cityId) {
     return (
       <p className="rounded-[var(--radius-sm)] border border-line bg-paper px-4 py-3 text-[0.86rem] text-ink-soft">
-        Първо изберете населено място, за да видите офисите на Еконт.
+        Първо изберете населено място, за да видите{" "}
+        {lockers ? "Еконтоматите" : "офисите на Еконт"}.
       </p>
     );
   }
@@ -352,7 +390,7 @@ function OfficePicker({
   return (
     <div>
       <Field
-        label="Офис на Еконт"
+        label={lockers ? "Еконтомат" : "Офис на Еконт"}
         required
         error={error}
         htmlFor="ship-office-search"
@@ -421,7 +459,9 @@ function OfficePicker({
         ))}
         {!loading && items.length === 0 ? (
           <li className="rounded-[var(--radius-sm)] border border-line bg-paper px-4 py-3 text-[0.86rem] text-ink-soft">
-            Няма намерени офиси за това търсене.
+            {lockers
+              ? "Няма намерени Еконтомати. Изберете офис или доставка до адрес."
+              : "Няма намерени офиси за това търсене."}
           </li>
         ) : null}
       </ul>
@@ -523,6 +563,26 @@ function AddressFields({
         </Field>
       </div>
 
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        {(
+          [
+            ["block", "Блок", 20],
+            ["entrance", "Вход", 10],
+            ["floor", "Етаж", 10],
+            ["apartment", "Апартамент", 10],
+          ] as const
+        ).map(([name, label, max]) => (
+          <Field key={name} label={label} htmlFor={`ship-${name}`}>
+            <Input
+              id={`ship-${name}`}
+              value={value[name]}
+              maxLength={max}
+              onChange={(e) => set({ [name]: e.target.value })}
+            />
+          </Field>
+        ))}
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Квартал" htmlFor="ship-quarter">
           <Input
@@ -533,7 +593,7 @@ function AddressFields({
         </Field>
         <Field
           label="Допълнително"
-          hint="Блок, вход, етаж, апартамент."
+          hint="Например ориентир или код за входа."
           htmlFor="ship-other"
         >
           <Input

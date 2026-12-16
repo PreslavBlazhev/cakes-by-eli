@@ -5,8 +5,10 @@ import { AdminChrome } from "@/components/admin/AdminChrome";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { db } from "@/db/client";
 import { orders } from "@/db/schema";
+import { senderFor } from "@/lib/econt/shipments";
 import { configurationWarnings } from "@/lib/env";
 import { currentAdmin, pruneSessions } from "@/server/auth/session";
+import { getEcontSettings } from "@/server/queries/econt-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +50,7 @@ export default async function PanelLayout({
       <AdminShell
         adminName={admin.name}
         newOrderCount={newOrders[0]?.total ?? 0}
-        configWarnings={configurationWarnings()}
+        configWarnings={configurationWarnings(senderFor(await getEcontSettings()))}
       >
         {children}
       </AdminShell>

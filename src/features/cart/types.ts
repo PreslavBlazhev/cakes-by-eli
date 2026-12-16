@@ -32,5 +32,7 @@ export type CartQuote = {
   fulfillment: {
     methods: FulfillmentKind[];
     blockers: Partial<Record<FulfillmentKind, string[]>>;
+    /** Why the shop itself does not offer a method it has switched on. */
+    notes: Partial<Record<FulfillmentKind, string>>;
   };
 };

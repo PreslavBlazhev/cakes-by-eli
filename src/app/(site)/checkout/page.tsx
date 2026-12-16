@@ -6,6 +6,7 @@ import type { CheckoutData } from "@/features/cart/CheckoutFlow";
 import { econtIsConfigured } from "@/lib/econt/client";
 import { env } from "@/lib/env";
 import { todayInSofia } from "@/lib/format";
+import { getEcontSettings } from "@/server/queries/econt-settings";
 import { getSettings, getUpcomingExceptions } from "@/server/queries/settings";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +18,10 @@ export const metadata: Metadata = {
 };
 
 export default async function CheckoutPage() {
-  const [settings, exceptions] = await Promise.all([
+  const [settings, exceptions, econt] = await Promise.all([
     getSettings(),
     getUpcomingExceptions(),
+    getEcontSettings(),
   ]);
 
   const data: CheckoutData = {
@@ -37,6 +39,9 @@ export default async function CheckoutPage() {
     phone: settings.phone,
     businessName: settings.businessName,
     econtEnabled: econtIsConfigured(),
+    sms: econt.smsNotification,
+    review: econt.allowReview,
+    returnNotice: econt.returnNoticeApproved ? econt.returnNotice || null : null,
     maxFiles: env.UPLOAD_MAX_FILES,
     maxFileMb: env.UPLOAD_MAX_FILE_MB,
   };

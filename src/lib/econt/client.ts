@@ -41,7 +41,7 @@ export class EcontError extends Error {
 export class EcontNotConfiguredError extends EcontError {
   constructor() {
     super(
-      "Интеграцията с Еконт не е конфигурирана. Попълнете ECONT_USERNAME и ECONT_PASSWORD.",
+      "Интеграцията с Еконт не е конфигурирана. Попълнете ECONT_USERNAME и ECONT_API_PASSWORD.",
       { type: "EcontNotConfigured" },
     );
     this.name = "EcontNotConfiguredError";
@@ -52,12 +52,55 @@ export function econtEnvironment(): EcontEnvironment {
   return env.ECONT_ENVIRONMENT;
 }
 
+function econtPassword(): string | undefined {
+  return env.ECONT_API_PASSWORD || env.ECONT_PASSWORD;
+}
+
 export function econtIsConfigured(): boolean {
-  return Boolean(env.ECONT_USERNAME && env.ECONT_PASSWORD);
+  return Boolean(env.ECONT_USERNAME && econtPassword());
+}
+
+/**
+ * Problem with ECONT_API_BASE_URL, or null. The credentials travel with every
+ * request, so the address may only be Econt's own host for the chosen
+ * environment — a typo must not send them elsewhere, nor point „demo“ at the
+ * live system.
+ */
+export function econtBaseUrlProblem(): string | null {
+  const override = env.ECONT_API_BASE_URL;
+  if (!override) return null;
+  const expected = new URL(BASE_URLS[econtEnvironment()]).host;
+  try {
+    const url = new URL(override);
+    if (url.protocol === "https:" && url.host === expected) return null;
+  } catch {
+    // Reported below.
+  }
+  return `ECONT_API_BASE_URL трябва да започва с https://${expected}/ при ECONT_ENVIRONMENT=${econtEnvironment()}.`;
 }
 
 export function econtBaseUrl(): string {
-  return BASE_URLS[econtEnvironment()];
+  const problem = econtBaseUrlProblem();
+  if (problem) throw new EcontError(problem, { type: "BadBaseUrl" });
+  return (env.ECONT_API_BASE_URL || BASE_URLS[econtEnvironment()]).replace(/\/+$/, "");
+}
+
+/** Failures that say nothing about the shipment itself — worth retrying. */
+export function isEcontOutage(error: unknown): boolean {
+  return (
+    !(error instanceof EcontError) ||
+    ["Timeout", "Network", "Unreachable", "BadResponse", "Unauthorized", "EcontBusy"].includes(
+      error.type,
+    )
+  );
+}
+
+/** The request may have been carried out even though no answer arrived. */
+export function isEcontOutcomeUnknown(error: unknown): boolean {
+  return (
+    error instanceof EcontError &&
+    ["Timeout", "Network", "BadResponse"].includes(error.type)
+  );
 }
 
 /** Calls one Econt service method and returns its parsed JSON body. */
@@ -70,7 +113,7 @@ export async function econtCall<TResponse>(
 
   const url = `${econtBaseUrl()}/${service}.json`;
   const credentials = Buffer.from(
-    `${env.ECONT_USERNAME}:${env.ECONT_PASSWORD}`,
+    `${env.ECONT_USERNAME}:${econtPassword()}`,
     "utf8",
   ).toString("base64");
 
@@ -78,6 +121,7 @@ export async function econtCall<TResponse>(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   let response: Response;
+  let text: string;
   try {
     response = await fetch(url, {
       method: "POST",
@@ -91,29 +135,35 @@ export async function econtCall<TResponse>(
       signal: controller.signal,
       cache: "no-store",
     });
+    // Inside the timeout too: a body that never ends is also no answer.
+    text = await response.text();
   } catch (error) {
-    clearTimeout(timer);
     if (error instanceof Error && error.name === "AbortError") {
       throw new EcontError(
         "Еконт не отговори навреме. Моля, опитайте отново след малко.",
         { type: "Timeout" },
       );
     }
+    const cause = (error as { cause?: { code?: string } })?.cause?.code ?? "";
     throw new EcontError(
       `Връзката с Еконт се провали: ${error instanceof Error ? error.message : "неизвестна грешка"}`,
-      { type: "Network" },
+      {
+        // These happen before anything is sent, so nothing was created.
+        type: ["ENOTFOUND", "ECONNREFUSED", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"].includes(cause)
+          ? "Unreachable"
+          : "Network",
+      },
     );
+  } finally {
+    clearTimeout(timer);
   }
-  clearTimeout(timer);
 
-  const text = await response.text();
-
-  if (response.status === 401 || response.status === 403) {
-    throw new EcontError(
-      "Еконт отказа достъп. Проверете ECONT_USERNAME и ECONT_PASSWORD.",
+  const unauthorized = () =>
+    new EcontError(
+      "Еконт отказа достъп. Проверете ECONT_USERNAME и ECONT_API_PASSWORD (паролата за интеграция, не тази за вход).",
       { type: "Unauthorized", httpStatus: response.status },
     );
-  }
+  if (response.status === 401 || response.status === 403) throw unauthorized();
 
   let payload: unknown;
   try {
@@ -127,6 +177,8 @@ export async function econtCall<TResponse>(
 
   if (!response.ok || isApiError(payload)) {
     const details = flattenEcontError(payload as EcontApiError);
+    // Wrong credentials also come back as 517, like any other invalid input.
+    if (/невалидно потребителско име/i.test(details.join(" "))) throw unauthorized();
     throw new EcontError(details[0] ?? "Еконт отхвърли заявката.", {
       type: (payload as EcontApiError).type ?? "ExInvalidParam",
       details,
