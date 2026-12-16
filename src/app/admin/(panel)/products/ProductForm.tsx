@@ -13,6 +13,7 @@ import { AVAILABILITY_LABELS } from "@/lib/labels";
 import { saveProduct } from "@/server/admin/catalog";
 import type { LibraryImage } from "@/server/queries/gallery";
 import { ProductImages } from "./ProductImages";
+import { ProductShippingFields } from "./ProductShippingFields";
 
 export type ProductFormValues = {
   id?: string;
@@ -39,6 +40,13 @@ export type ProductFormValues = {
   shipWidthCm: string;
   shipHeightCm: string;
   packageCount: string;
+  packExtraWeightKg: string;
+  itemLengthCm: string;
+  itemWidthCm: string;
+  itemHeightCm: string;
+  shipSeparately: boolean;
+  shipCombinable: boolean;
+  shipMethods: string[];
   sortOrder: string;
 };
 
@@ -323,63 +331,10 @@ export function ProductForm({
               />
             </div>
 
-            {shippingAllowed ? (
-              <div className="mt-5 grid gap-3 border-t border-line pt-4 sm:grid-cols-3 lg:grid-cols-5">
-                <Field label="Тегло (кг)" htmlFor="p-ship-weight">
-                  <Input
-                    id="p-ship-weight"
-                    name="shipWeightKg"
-                    inputMode="decimal"
-                    defaultValue={values.shipWeightKg}
-                    placeholder="1.20"
-                  />
-                </Field>
-                <Field label="Дължина (см)" htmlFor="p-ship-l">
-                  <Input
-                    id="p-ship-l"
-                    name="shipLengthCm"
-                    type="number"
-                    min={1}
-                    defaultValue={values.shipLengthCm}
-                  />
-                </Field>
-                <Field label="Ширина (см)" htmlFor="p-ship-w">
-                  <Input
-                    id="p-ship-w"
-                    name="shipWidthCm"
-                    type="number"
-                    min={1}
-                    defaultValue={values.shipWidthCm}
-                  />
-                </Field>
-                <Field label="Височина (см)" htmlFor="p-ship-h">
-                  <Input
-                    id="p-ship-h"
-                    name="shipHeightCm"
-                    type="number"
-                    min={1}
-                    defaultValue={values.shipHeightCm}
-                  />
-                </Field>
-                <Field label="Брой пакети" htmlFor="p-ship-packs">
-                  <Input
-                    id="p-ship-packs"
-                    name="packageCount"
-                    type="number"
-                    min={1}
-                    defaultValue={values.packageCount}
-                  />
-                </Field>
-              </div>
-            ) : (
-              <>
-                <input type="hidden" name="shipWeightKg" value={values.shipWeightKg} />
-                <input type="hidden" name="shipLengthCm" value={values.shipLengthCm} />
-                <input type="hidden" name="shipWidthCm" value={values.shipWidthCm} />
-                <input type="hidden" name="shipHeightCm" value={values.shipHeightCm} />
-                <input type="hidden" name="packageCount" value={values.packageCount} />
-              </>
-            )}
+            {/* Hidden rather than removed, so switching Econt off keeps the data. */}
+            <div hidden={!shippingAllowed}>
+              <ProductShippingFields values={values} fieldErrors={fieldErrors} />
+            </div>
           </Card>
 
           <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-paper/95 px-4 py-3 backdrop-blur lg:-mx-6 lg:px-6">

@@ -16,6 +16,10 @@ import {
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 
+import type { StoredShippingQuote } from "@/features/shipping/types";
+import type { ShipmentStatusDetails } from "@/lib/econt/status";
+import type { AppliedServices } from "@/lib/econt/types";
+
 /* ------------------------------------------------------------------ *
  * Enums
  * ------------------------------------------------------------------ */
@@ -38,6 +42,7 @@ export const fulfillmentMethodEnum = pgEnum("fulfillment_method", [
   "PICKUP",
   "ECONT_OFFICE",
   "ECONT_ADDRESS",
+  "ECONT_APS",
 ]);
 
 export const preferredContactEnum = pgEnum("preferred_contact", [
@@ -321,11 +326,27 @@ export const products = pgTable(
 
     shippingAllowed: boolean("shipping_allowed").notNull().default(false),
     pickupAllowed: boolean("pickup_allowed").notNull().default(true),
+    /** The product itself; packaging is added by packExtraWeightKg. */
     shipWeightKg: numeric("ship_weight_kg", { precision: 6, scale: 2 }),
+    packExtraWeightKg: numeric("pack_extra_weight_kg", { precision: 6, scale: 2 }),
+    /** Size of one packed package — this is what Econt prices. */
     shipLengthCm: integer("ship_length_cm"),
     shipWidthCm: integer("ship_width_cm"),
     shipHeightCm: integer("ship_height_cm"),
     packageCount: integer("package_count").notNull().default(1),
+    /** Size without packaging, for reference only. */
+    itemLengthCm: integer("item_length_cm"),
+    itemWidthCm: integer("item_width_cm"),
+    itemHeightCm: integer("item_height_cm"),
+    /** Every single unit travels as its own shipment. */
+    shipSeparately: boolean("ship_separately").notNull().default(false),
+    /** May share a parcel with other products. */
+    shipCombinable: boolean("ship_combinable").notNull().default(true),
+    /** Econt methods this product allows; only read when shippingAllowed. */
+    shipMethods: text("ship_methods")
+      .array()
+      .notNull()
+      .default(sql`'{ECONT_OFFICE,ECONT_ADDRESS,ECONT_APS}'::text[]`),
 
     sortOrder: integer("sort_order").notNull().default(0),
     isDemo: boolean("is_demo").notNull().default(false),
@@ -573,6 +594,14 @@ export const orders = pgTable(
     shippingDescription: text("shipping_description"),
     packageCount: integer("package_count").notNull().default(1),
 
+    /**
+     * Delivery as Econt priced it when the order was placed (migration 0008).
+     * Null = no price was known; the real cost of a waybill is kept separately
+     * in econt_shipments and never rewrites this.
+     */
+    shippingQuoteCents: integer("shipping_quote_cents"),
+    shippingQuote: jsonb("shipping_quote").$type<StoredShippingQuote>(),
+
     /** Unguessable token behind the internal operations QR code. */
     qrToken: text("qr_token").notNull(),
     qrTokenCreatedAt: timestamp("qr_token_created_at", { withTimezone: true })
@@ -758,6 +787,14 @@ export const econtShipments = pgTable(
       withTimezone: true,
     }),
     environment: text("environment").notNull(),
+    /** Which of the order's planned parcels this waybill is for. */
+    parcelIndex: integer("parcel_index").notNull().default(0),
+    /** Services and instructions Econt accepted when it was issued. */
+    appliedServices: jsonb("applied_services").$type<AppliedServices>(),
+    /** Normalised from Econt's answer, see src/lib/econt/status.ts. */
+    statusCode: text("status_code"),
+    statusDetails: jsonb("status_details").$type<ShipmentStatusDetails>(),
+    returnShipmentNumber: text("return_shipment_number"),
     trackingStatus: text("tracking_status"),
     trackingUpdatedAt: timestamp("tracking_updated_at", { withTimezone: true }),
     requestPayload: jsonb("request_payload"),
@@ -774,6 +811,35 @@ export const econtShipments = pgTable(
     index("econt_shipments_order_idx").on(t.orderId),
     uniqueIndex("econt_shipments_number_key").on(t.shipmentNumber),
   ],
+);
+
+/** One row: the choices from „Настройки → Еконт“ (src/lib/econt/settings.ts). */
+export const econtSettings = pgTable("econt_settings", {
+  id: integer("id").primaryKey().default(1),
+  config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+/**
+ * Held while a waybill is being issued. If Econt's answer is lost the row
+ * stays as UNKNOWN and blocks a second attempt until someone has checked.
+ */
+export const econtLabelLocks = pgTable(
+  "econt_label_locks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    parcelIndex: integer("parcel_index").notNull().default(0),
+    state: text("state").notNull().default("CREATING"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex("econt_label_locks_parcel_key").on(t.orderId, t.parcelIndex)],
 );
 
 /* ------------------------------------------------------------------ *

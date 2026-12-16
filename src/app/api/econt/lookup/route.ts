@@ -75,7 +75,15 @@ export async function GET(request: Request) {
     }
 
     if (kind === "offices") {
-      return NextResponse.json({ items: await searchOffices(query, cityId) });
+      return NextResponse.json({
+        items: await searchOffices(query, cityId, undefined, false),
+      });
+    }
+
+    if (kind === "lockers") {
+      return NextResponse.json({
+        items: await searchOffices(query, cityId, undefined, true),
+      });
     }
 
     if (kind === "streets") {

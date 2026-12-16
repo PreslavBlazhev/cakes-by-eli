@@ -12,6 +12,7 @@ import {
 import type { PricedLine, PromoResult, CartTotals } from "@/features/cart/pricing";
 import { buildCartSnapshot, snapshotTitle } from "@/features/orders/snapshot";
 import type { OrderSnapshot, OrderSnapshotItem } from "@/features/orders/snapshot";
+import type { StoredShippingQuote } from "@/features/shipping/types";
 import { runSafely, scheduleAfterResponse } from "@/lib/after-response";
 import { env } from "@/lib/env";
 import {
@@ -34,6 +35,8 @@ export type CreateCartOrderInput = {
   products: ReadonlyMap<string, ServerPricingProduct>;
   promo: PromoResult | null;
   totals: CartTotals;
+  /** Delivery as just calculated; null for pickup. */
+  shippingQuote?: StoredShippingQuote | null;
 };
 
 export type CreateCartOrderResult = {
@@ -43,11 +46,28 @@ export type CreateCartOrderResult = {
   snapshot: OrderSnapshot;
 };
 
-/** Sum of weights, largest box side, most packages — a starting point only. */
+/**
+ * What the parcel form starts with: the planned parcel when there is a plan,
+ * otherwise whatever is known about the products.
+ */
 function parcelDefaults(
   lines: readonly PricedLine[],
   products: ReadonlyMap<string, ServerPricingProduct>,
+  parcels: StoredShippingQuote["parcels"],
 ) {
+  if (parcels.length > 0) {
+    const [first] = parcels;
+    const single = parcels.length === 1;
+    const total = parcels.reduce((sum, parcel) => sum + parcel.weightKg, 0);
+    return {
+      shippingWeightKg: total.toFixed(2),
+      shippingLengthCm: single ? Math.ceil(first.lengthCm) : null,
+      shippingWidthCm: single ? Math.ceil(first.widthCm) : null,
+      shippingHeightCm: single ? Math.ceil(first.heightCm) : null,
+      packageCount: parcels.reduce((sum, parcel) => sum + parcel.packCount, 0),
+    };
+  }
+
   let weight = 0;
   let hasWeight = false;
   let length: number | null = null;
@@ -60,7 +80,7 @@ function parcelDefaults(
     if (!product) continue;
     const kg = product.shipWeightKg ? Number(product.shipWeightKg) : NaN;
     if (Number.isFinite(kg) && kg > 0) {
-      weight += kg * line.quantity;
+      weight += (kg + Number(product.packExtraWeightKg ?? 0)) * line.quantity;
       hasWeight = true;
     }
     const max = (a: number | null, b: number | null) =>
@@ -109,6 +129,7 @@ export async function createCartOrder(
   input: CreateCartOrderInput,
 ): Promise<CreateCartOrderResult> {
   const { payload, lines, products, promo, totals } = input;
+  const shippingQuote = input.shippingQuote ?? null;
 
   const existing = await findByIdempotencyKey(payload.idempotencyKey);
   if (existing) {
@@ -152,6 +173,13 @@ export async function createCartOrder(
             eligibleCents: totals.eligibleCents,
           }
         : null,
+      delivery: shippingQuote
+        ? {
+            priceCents: shippingQuote.priceCents,
+            paidBy: shippingQuote.paidBy,
+            parcelCount: shippingQuote.parcels.length,
+          }
+        : null,
     },
   });
 
@@ -159,7 +187,7 @@ export async function createCartOrder(
   const shippingRequired = payload.fulfillmentMethod !== "PICKUP";
   const phoneE164 =
     normalizeBgPhone(payload.customerPhone) ?? payload.customerPhone;
-  const parcel = parcelDefaults(lines, products);
+  const parcel = parcelDefaults(lines, products, shippingQuote?.parcels ?? []);
   const anyPriced = lines.some((line) => line.lineTotalCents !== null);
 
   let created: { id: string; orderNumber: string };
@@ -239,6 +267,8 @@ export async function createCartOrder(
           shipOfficeName: shippingRequired ? (shipping?.officeName ?? "") : null,
 
           ...parcel,
+          shippingQuoteCents: shippingQuote?.priceCents ?? null,
+          shippingQuote,
           shippingDescription: snapshotTitle(snapshot).slice(0, 200),
 
           qrToken: randomBytes(24).toString("base64url"),

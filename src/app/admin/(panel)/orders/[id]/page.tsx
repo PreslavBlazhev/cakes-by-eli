@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { eq } from "drizzle-orm";
 import QRCode from "qrcode";
 import {
   AlertTriangle,
@@ -18,19 +19,25 @@ import { OrderPreview } from "@/components/admin/OrderPreview";
 import { Card, DefinitionList, PageHeader, StatusBadge } from "@/components/admin/ui";
 import { Badge } from "@/components/ui/primitives";
 import { EcontPanel } from "./EcontPanel";
+import type { ParcelDefaults } from "./EcontPanel";
 import { NotesPanel } from "./NotesPanel";
 import { ShippingForm } from "./ShippingForm";
 import { StatusControl } from "./StatusControl";
+import { db } from "@/db/client";
+import { econtLabelLocks } from "@/db/schema";
 import type { ConfigState } from "@/features/configurator/types";
 import { readSnapshot, snapshotTitle } from "@/features/orders/snapshot";
 import { orderItemsView, orderPricingView } from "@/features/orders/view";
 import { econtEnvironment } from "@/lib/econt/client";
 import { econtReadiness } from "@/lib/econt/readiness";
+import { refusalTermsActive } from "@/lib/econt/settings";
+import { senderFor } from "@/lib/econt/shipments";
 import { env } from "@/lib/env";
 import {
   formatBytes,
   formatDate,
   formatDateTime,
+  formatPrice,
 } from "@/lib/format";
 import {
   FULFILLMENT_LABELS,
@@ -40,6 +47,7 @@ import {
 } from "@/lib/labels";
 import { regenerateQrToken } from "@/server/admin/orders";
 import { getDessertConfigById } from "@/server/queries/configurator";
+import { getEcontSettings } from "@/server/queries/econt-settings";
 import { getOrder } from "@/server/queries/orders";
 
 export const dynamic = "force-dynamic";
@@ -79,8 +87,47 @@ export default async function AdminOrderPage({ params }: Params) {
   const failedEmails = emails.filter((email) => email.status !== "SENT");
 
   // Checked only where a waybill can actually be issued.
-  const econtState =
-    order.fulfillmentMethod === "PICKUP" ? null : await econtReadiness();
+  const econtSettings = await getEcontSettings();
+  const [econtState, locks] =
+    order.fulfillmentMethod === "PICKUP"
+      ? [null, []]
+      : await Promise.all([
+          econtReadiness(senderFor(econtSettings)),
+          db.select().from(econtLabelLocks).where(eq(econtLabelLocks.orderId, order.id)),
+        ]);
+  const unknownParcels = locks
+    .filter((lock) => lock.state === "UNKNOWN")
+    .map((lock) => lock.parcelIndex);
+
+  // An order planned as several parcels gets a waybill for each. A single
+  // parcel follows „Подготовка на пратката“, which the owner can correct.
+  const shippingQuote = order.shippingQuote;
+  const parcels: ParcelDefaults[] =
+    shippingQuote && shippingQuote.parcels.length > 1
+      ? shippingQuote.parcels.map((parcel) => ({
+          index: parcel.index,
+          contents: parcel.contents.map((c) => `${c.quantity} × ${c.name}`).join(", "),
+          weightKg: parcel.weightKg.toFixed(2),
+          lengthCm: String(Math.ceil(parcel.lengthCm)),
+          widthCm: String(Math.ceil(parcel.widthCm)),
+          heightCm: String(Math.ceil(parcel.heightCm)),
+          packCount: String(parcel.packCount),
+          goodsCents: parcel.goodsCents,
+          quotedCents: parcel.priceCents,
+        }))
+      : [
+          {
+            index: 0,
+            contents: "",
+            weightKg: order.shippingWeightKg ?? "",
+            lengthCm: String(order.shippingLengthCm ?? ""),
+            widthCm: String(order.shippingWidthCm ?? ""),
+            heightCm: String(order.shippingHeightCm ?? ""),
+            packCount: String(order.packageCount ?? 1),
+            goodsCents: order.estimatedPriceCents,
+            quotedCents: order.shippingQuoteCents,
+          },
+        ];
 
   return (
     <>
@@ -350,9 +397,10 @@ export default async function AdminOrderPage({ params }: Params) {
                         ? `${order.shipCityName}${order.shipPostCode ? ` (${order.shipPostCode})` : ""}`
                         : "—",
                     },
-                    order.fulfillmentMethod === "ECONT_OFFICE"
+                    order.fulfillmentMethod !== "ECONT_ADDRESS"
                       ? {
-                          label: "Офис",
+                          label:
+                            order.fulfillmentMethod === "ECONT_APS" ? "Еконтомат" : "Офис",
                           value:
                             order.shipOfficeName ||
                             order.shipOfficeCode ||
@@ -370,6 +418,20 @@ export default async function AdminOrderPage({ params }: Params) {
                               .filter(Boolean)
                               .join(", ") || "—",
                         },
+                    {
+                      label: "Доставка при поръчката",
+                      value: shippingQuote
+                        ? shippingQuote.priceCents !== null
+                          ? `${formatPrice(shippingQuote.priceCents)}, ${
+                              shippingQuote.paidBy === "receiver"
+                                ? "плаща клиентът на Еконт"
+                                : "плаща магазинът"
+                            }`
+                          : shippingQuote.reason === "INCOMPLETE_PRODUCT"
+                            ? "не е изчислена, липсват тегло или размери"
+                            : "не е изчислена, Еконт не е настроен"
+                        : "—",
+                    },
                   ]}
                 />
               </Card>
@@ -381,10 +443,10 @@ export default async function AdminOrderPage({ params }: Params) {
                 <ShippingForm
                   orderId={order.id}
                   defaults={{
-                    shippingWeightKg: order.shippingWeightKg ?? "1.00",
-                    shippingLengthCm: String(order.shippingLengthCm ?? 30),
-                    shippingWidthCm: String(order.shippingWidthCm ?? 30),
-                    shippingHeightCm: String(order.shippingHeightCm ?? 20),
+                    shippingWeightKg: order.shippingWeightKg ?? "",
+                    shippingLengthCm: String(order.shippingLengthCm ?? ""),
+                    shippingWidthCm: String(order.shippingWidthCm ?? ""),
+                    shippingHeightCm: String(order.shippingHeightCm ?? ""),
                     packageCount: String(order.packageCount ?? 1),
                     shippingDescription: order.shippingDescription ?? title,
                     shipRecipientName:
@@ -397,7 +459,15 @@ export default async function AdminOrderPage({ params }: Params) {
 
               <EcontPanel
                 readiness={econtState ?? { ready: false, problems: [] }}
-                estimatedPriceCents={order.estimatedPriceCents}
+                parcels={parcels}
+                unknownParcels={unknownParcels}
+                services={{
+                  sms: econtSettings.smsNotification,
+                  review: econtSettings.allowReview,
+                  noPalletize: econtSettings.noPalletize,
+                  refusalTerms: refusalTermsActive(econtSettings, econtEnvironment()),
+                  refusalUnconfirmed: econtSettings.rejectReceiverPays,
+                }}
                 priceIsEstimate={order.priceIsEstimate}
                 environment={econtEnvironment()}
                 trackingBaseUrl="https://www.econt.com/services/track-shipment/"
@@ -417,6 +487,10 @@ export default async function AdminOrderPage({ params }: Params) {
                     shipment.trackingUpdatedAt?.toISOString() ?? null,
                   voidedAt: shipment.voidedAt?.toISOString() ?? null,
                   createdAt: shipment.createdAt.toISOString(),
+                  parcelIndex: shipment.parcelIndex,
+                  statusCode: shipment.statusCode,
+                  details: shipment.statusDetails,
+                  applied: shipment.appliedServices,
                 }))}
                 defaults={{
                   orderId: order.id,
@@ -427,7 +501,10 @@ export default async function AdminOrderPage({ params }: Params) {
                   deliveryTo:
                     order.fulfillmentMethod === "ECONT_OFFICE"
                       ? "office"
-                      : "address",
+                      : order.fulfillmentMethod === "ECONT_APS"
+                        ? "aps"
+                        : "address",
+                  deliveryPayer: shippingQuote?.paidBy ?? econtSettings.deliveryPayer,
                   officeCode: order.shipOfficeCode ?? "",
                   officeName: order.shipOfficeName ?? "",
                   cityId: order.shipCityId ? String(order.shipCityId) : "",
@@ -437,8 +514,6 @@ export default async function AdminOrderPage({ params }: Params) {
                   street: order.shipStreet ?? "",
                   streetNum: order.shipStreetNum ?? "",
                   other: order.shipOther ?? "",
-                  packCount: String(order.packageCount ?? 1),
-                  weightKg: order.shippingWeightKg ?? "1.00",
                   description: order.shippingDescription ?? title,
                 }}
               />

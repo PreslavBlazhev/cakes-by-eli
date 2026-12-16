@@ -34,7 +34,7 @@ import {
 } from "@/lib/email/service";
 import { normalizeBgPhone } from "@/lib/format";
 import { FULFILLMENT_LABELS } from "@/lib/labels";
-import { sanitizeText } from "@/lib/validation";
+import { composeAddressDetails, sanitizeText } from "@/lib/validation";
 import type { OrderPayload } from "@/lib/validation";
 import type { StoredFile } from "@/lib/storage";
 
@@ -217,7 +217,10 @@ export async function createOrder(
 
   /* -------------------------------------------------------- Persistence */
 
-  const shipping = payload.shipping;
+  const shipping = payload.shipping && {
+    ...payload.shipping,
+    other: composeAddressDetails(payload.shipping),
+  };
   const shippingRequired = payload.fulfillmentMethod !== "PICKUP";
   const qrToken = randomBytes(24).toString("base64url");
 
@@ -366,7 +369,7 @@ async function notify(input: {
               payload.shipping?.quarter,
               payload.shipping?.street,
               payload.shipping?.streetNum,
-              payload.shipping?.other,
+              payload.shipping && composeAddressDetails(payload.shipping),
             ]
               .filter(Boolean)
               .join(", "),

@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { z } from "zod";
 
 import {
@@ -7,16 +8,20 @@ import {
   MAX_CART_LINES,
 } from "@/features/cart/pricing";
 import type { CartQuote } from "@/features/cart/types";
+import type { ClientShippingResult } from "@/features/shipping/types";
 import { snapshotItemsView, snapshotPricingView } from "@/features/orders/view";
 import type { OrderItemView, OrderPricingView } from "@/features/orders/view";
 import { env } from "@/lib/env";
 import { todayInSofia } from "@/lib/format";
 import { isDateBlockedForOrders } from "@/lib/schedule";
+import { clientKey, rateLimit } from "@/lib/rate-limit";
 import { keyFromUrl, storage, storeUploadedImage } from "@/lib/storage";
 import type { StoredFile } from "@/lib/storage";
 import { cartItemSchema, cartOrderPayloadSchema } from "@/lib/validation";
 import { getUpcomingExceptions } from "@/server/queries/settings";
 import { serverQuote, toClientQuote } from "./data";
+import { resolveCheckoutShipping } from "@/server/shipping/checkout";
+import { shippingLines, toClientShipping } from "@/server/shipping/quote";
 import { createCartOrder } from "./service";
 
 const quoteInputSchema = z.object({
@@ -43,6 +48,8 @@ export type SubmitCartState =
       fieldErrors: Record<string, string>;
       /** A fresh quote when prices, availability or the promo changed. */
       quote?: CartQuote;
+      /** The delivery price as just calculated, when it differs from the one shown. */
+      shipping?: ClientShippingResult;
     }
   | {
       status: "success";
@@ -55,8 +62,21 @@ function fail(
   message: string,
   fieldErrors: Record<string, string> = {},
   quote?: CartQuote,
+  shipping?: ClientShippingResult,
 ): SubmitCartState {
-  return { status: "error", message, fieldErrors, quote };
+  return { status: "error", message, fieldErrors, quote, shipping };
+}
+
+/** Every submit asks Econt for a fresh price, so it is throttled like a quote. */
+async function tooManySubmits(): Promise<boolean> {
+  let list: Headers;
+  try {
+    list = await headers();
+  } catch {
+    // Outside a request (tests, scripts) there is nobody to throttle.
+    return false;
+  }
+  return !rateLimit(clientKey(list, "cart-submit"), { limit: 15, windowMs: 60_000 }).allowed;
 }
 
 /**
@@ -91,6 +111,10 @@ export async function submitCartOrder(
     return fail("Моля, проверете отбелязаните полета.", fieldErrors);
   }
   const payload = parsed.data;
+
+  if (await tooManySubmits()) {
+    return fail("Твърде много опити. Моля, изчакайте минута и опитайте отново.");
+  }
 
   /* -------------------------------------------- Trusted, fresh pricing */
 
@@ -159,6 +183,30 @@ export async function submitCartOrder(
     );
   }
 
+  /* ---------------------------------------------------- Delivery price */
+
+  const delivery = await resolveCheckoutShipping({
+    method: payload.fulfillmentMethod,
+    shipping: payload.shipping,
+    customerPhone: payload.customerPhone,
+    lines: shippingLines(quote.lines, quote.productMap, quote.totals),
+    settings: quote.shippingSettings,
+  });
+  if (!delivery.ok) {
+    return fail(delivery.message, { [delivery.field]: delivery.message });
+  }
+  if (delivery.quote?.status === "calculated") {
+    const current = toClientShipping({ ok: true, quote: delivery.quote });
+    if (current.ok && payload.expectedShippingCents !== current.priceCents) {
+      return fail(
+        "Цената за доставка е обновена от Еконт. Прегледайте новата сума и изпратете отново.",
+        { "shipping.price": "Цената за доставка е обновена." },
+        undefined,
+        current,
+      );
+    }
+  }
+
   /* ------------------------------------------------------- Attachments */
 
   const files = formData
@@ -193,7 +241,8 @@ export async function submitCartOrder(
 
   try {
     const result = await createCartOrder({
-      payload,
+      payload: { ...payload, shipping: delivery.shipping },
+      shippingQuote: delivery.quote,
       attachments: accepted,
       lines: quote.lines,
       products: quote.productMap,

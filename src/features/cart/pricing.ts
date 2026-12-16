@@ -28,6 +28,8 @@ export type PricingProduct = {
   orderable: boolean;
   pickupAllowed: boolean;
   shippingAllowed: boolean;
+  /** Econt methods this product allows; missing = office and address. */
+  shipMethods?: readonly string[];
 };
 
 export type PromoDefinition = {
@@ -304,22 +306,54 @@ export function quoteCart(input: {
   };
 }
 
-export type FulfillmentKind = "PICKUP" | "ECONT_OFFICE" | "ECONT_ADDRESS";
+export type FulfillmentKind =
+  | "PICKUP"
+  | "ECONT_OFFICE"
+  | "ECONT_ADDRESS"
+  | "ECONT_APS";
+
+type EcontKind = Exclude<FulfillmentKind, "PICKUP">;
+
+/**
+ * What each line costs after the promo, in whole cents that add up to the
+ * order total. Needed when an order travels in several parcels and each has
+ * its own cash on delivery. Null for a line priced after agreement.
+ */
+export function netLineCents(
+  lines: readonly PricedLine[],
+  totals: Pick<CartTotals, "eligibleCents" | "discountCents">,
+): (number | null)[] {
+  let eligibleLeft = totals.eligibleCents;
+  let discountLeft = totals.discountCents;
+  return lines.map((line) => {
+    if (line.lineTotalCents === null) return null;
+    if (!line.promoEligible || eligibleLeft <= 0) return line.lineTotalCents;
+    // Each line takes its share of what is left, so the last one takes the rest.
+    const share = Math.round((discountLeft * line.lineTotalCents) / eligibleLeft);
+    eligibleLeft -= line.lineTotalCents;
+    discountLeft -= share;
+    return line.lineTotalCents - share;
+  });
+}
 
 /**
  * Which delivery methods every product in the cart allows, and for each method
  * that is not possible, which products stand in the way.
  */
-export function cartFulfillment(lines: readonly PricedLine[]): {
+export function cartFulfillment(
+  lines: readonly PricedLine[],
+  /** Econt methods the shop has switched on. */
+  shopMethods: readonly EcontKind[] = ["ECONT_OFFICE", "ECONT_ADDRESS"],
+): {
   methods: FulfillmentKind[];
   blockers: Partial<Record<FulfillmentKind, string[]>>;
 } {
   const noPickup = lines
     .filter((line) => !line.product.pickupAllowed)
     .map((line) => line.product.name);
-  const noShipping = lines
-    .filter((line) => !line.product.shippingAllowed)
-    .map((line) => line.product.name);
+  const refuses = (line: PricedLine, method: EcontKind) =>
+    !line.product.shippingAllowed ||
+    !(line.product.shipMethods ?? ["ECONT_OFFICE", "ECONT_ADDRESS"]).includes(method);
 
   const methods: FulfillmentKind[] = [];
   const blockers: Partial<Record<FulfillmentKind, string[]>> = {};
@@ -327,10 +361,12 @@ export function cartFulfillment(lines: readonly PricedLine[]): {
   if (noPickup.length === 0) methods.push("PICKUP");
   else blockers.PICKUP = noPickup;
 
-  if (noShipping.length === 0) methods.push("ECONT_OFFICE", "ECONT_ADDRESS");
-  else {
-    blockers.ECONT_OFFICE = noShipping;
-    blockers.ECONT_ADDRESS = noShipping;
+  for (const method of shopMethods) {
+    const blocking = lines
+      .filter((line) => refuses(line, method))
+      .map((line) => line.product.name);
+    if (blocking.length === 0) methods.push(method);
+    else blockers[method] = blocking;
   }
 
   return { methods, blockers };
@@ -345,5 +381,7 @@ export function fulfillmentBlockerMessage(
   const plural = names.length > 1;
   return method === "PICKUP"
     ? `${list} ${plural ? "не се предлагат" : "не се предлага"} за вземане на място.`
-    : `${list} ${plural ? "не могат" : "не може"} да се изпраща${plural ? "т" : ""} с куриер.`;
+    : `${list} ${plural ? "не могат" : "не може"} да се изпраща${plural ? "т" : ""} ${
+        method === "ECONT_APS" ? "до Еконтомат" : "с куриер"
+      }.`;
 }

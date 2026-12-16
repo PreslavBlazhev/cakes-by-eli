@@ -8,9 +8,14 @@ import { AlertTriangle, ArrowRight, Loader2, ShoppingBag, Trash2 } from "lucide-
 
 import { ButtonLink } from "@/components/ui/Button";
 import { Container, ErrorNotice, Label } from "@/components/ui/primitives";
+import { ShippingEstimate } from "@/features/shipping/ShippingEstimate";
+import { setShippingChoice, useShippingChoice } from "@/features/shipping/store";
+import { isEcontMethod } from "@/features/shipping/types";
+import { useShippingQuote } from "@/features/shipping/useShippingQuote";
 import { formatPrice } from "@/lib/format";
 import { QuantityStepper } from "./AddToCartButton";
 import { CartTotals, PromoCodeField } from "./CartSummary";
+import { fulfillmentBlockerMessage } from "./pricing";
 import {
   addToCart,
   removeLine,
@@ -24,10 +29,31 @@ import type { PriceChange } from "./useCartQuote";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function CartView({ disclaimer }: { disclaimer: string }) {
+export function CartView({
+  disclaimer,
+  econtEnabled,
+}: {
+  disclaimer: string;
+  econtEnabled: boolean;
+}) {
   const { cart, quote, loading, failed, ready, priceChanges, dismissPriceChanges } =
     useCartQuote();
   useAddFromQuery();
+
+  const choice = useShippingChoice();
+  const econtMethods = econtEnabled
+    ? (quote?.fulfillment.methods.filter(isEcontMethod) ?? [])
+    : [];
+  const shipping = useShippingQuote({
+    items: cart.lines.map(({ productId, quantity }) => ({ productId, quantity })),
+    promoCode: cart.promoCode,
+    methods: econtMethods,
+    cityId: choice.cityId,
+  });
+  const selectedMethod =
+    choice.method && econtMethods.includes(choice.method)
+      ? choice.method
+      : (econtMethods[0] ?? null);
 
   if (!ready && cart.lines.length === 0) {
     return (
@@ -114,8 +140,50 @@ export function CartView({ disclaimer }: { disclaimer: string }) {
             <div className="space-y-6 px-5 py-6 sm:px-7">
               <PromoCodeField storedCode={cart.promoCode} quote={quote} loading={loading} />
 
+              {econtMethods.length > 0 ? (
+                <section aria-labelledby="cart-delivery">
+                  <h3 id="cart-delivery" className="mb-3 text-[0.95rem] font-bold">
+                    Доставка с Еконт
+                  </h3>
+                  <ShippingEstimate
+                    methods={econtMethods}
+                    results={shipping.results}
+                    loading={shipping.loading}
+                    error={shipping.error}
+                    onRetry={shipping.retry}
+                    selected={selectedMethod}
+                    onSelect={(method) => setShippingChoice({ method })}
+                    note={
+                      quote?.fulfillment.methods.includes("PICKUP")
+                        ? "Вземането на място е без такса и се избира на следващата стъпка."
+                        : undefined
+                    }
+                  />
+                </section>
+              ) : econtEnabled && quote?.fulfillment.blockers.ECONT_OFFICE?.length ? (
+                <p className="text-[0.84rem] leading-relaxed text-ink-soft">
+                  {fulfillmentBlockerMessage(
+                    "ECONT_OFFICE",
+                    quote.fulfillment.blockers.ECONT_OFFICE,
+                  )}
+                </p>
+              ) : null}
+
               {quote ? (
-                <CartTotals quote={quote} loading={loading} disclaimer={disclaimer} />
+                <CartTotals
+                  quote={quote}
+                  loading={loading}
+                  delivery={
+                    selectedMethod && choice.cityId
+                      ? (shipping.results?.[selectedMethod] ?? null)
+                      : selectedMethod
+                        ? null
+                        : undefined
+                  }
+                  deliveryLoading={shipping.loading}
+                  deliveryNote={selectedMethod ? "Няма изчислена цена" : null}
+                  disclaimer={disclaimer}
+                />
               ) : (
                 <p className="flex items-center gap-2 text-[0.9rem] text-ink-soft">
                   <Loader2 size={15} aria-hidden="true" className="animate-spin" />

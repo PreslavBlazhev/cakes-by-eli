@@ -187,7 +187,7 @@ export default async function PrintOrderPage({ params }: Params) {
             {order.shipRecipientPhone || order.customerPhone}
           </p>
           <p className="text-[1rem]">
-            {order.fulfillmentMethod === "ECONT_OFFICE"
+            {order.fulfillmentMethod !== "ECONT_ADDRESS"
               ? order.shipOfficeName || order.shipOfficeCode
               : [
                   order.shipCityName,

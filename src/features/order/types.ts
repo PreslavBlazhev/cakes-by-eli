@@ -36,6 +36,8 @@ export type OrderFlowData = {
   phone: string;
   businessName: string;
   econtEnabled: boolean;
+  /** Econt methods the shop offers for individually priced orders. */
+  econtMethods: ("ECONT_OFFICE" | "ECONT_ADDRESS")[];
   maxFiles: number;
   maxFileMb: number;
   initial: {

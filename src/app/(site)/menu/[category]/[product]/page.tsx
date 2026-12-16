@@ -7,7 +7,7 @@ import { ProductCard } from "@/components/site/cards";
 import { ButtonLink } from "@/components/ui/Button";
 import { Badge, Container, Label, Section } from "@/components/ui/primitives";
 import { RichText } from "@/components/ui/RichText";
-import { AddToCartButton } from "@/features/cart/AddToCartButton";
+import { ProductPurchase } from "@/features/shipping/ProductPurchase";
 import {
   extractFoodColourings,
   FOOD_COLOURINGS_NOTICE,
@@ -15,6 +15,8 @@ import {
   selectedAllergens,
 } from "@/lib/allergens";
 import { cn } from "@/lib/cn";
+import { econtEnvironment, econtIsConfigured } from "@/lib/econt/client";
+import { shopMethods } from "@/lib/econt/settings";
 import { formatPrice, formatWeightGrams } from "@/lib/format";
 import { AVAILABILITY_LABELS, ORDERABLE_AVAILABILITY } from "@/lib/labels";
 import { richTextToPlain } from "@/lib/rich-text";
@@ -22,6 +24,7 @@ import {
   getPublicProductBySlug,
   listPublicProducts,
 } from "@/server/queries/catalog";
+import { getEcontSettings } from "@/server/queries/econt-settings";
 import { getSettings } from "@/server/queries/settings";
 
 export const dynamic = "force-dynamic";
@@ -68,6 +71,12 @@ export default async function ProductPage({ params }: Params) {
   const price = formatPrice(product.basePriceCents);
   const weight = formatWeightGrams(product.weightGrams);
   const orderable = ORDERABLE_AVAILABILITY.includes(product.availability);
+  const econtMethods =
+    product.shippingAllowed && econtIsConfigured()
+      ? shopMethods(await getEcontSettings(), econtEnvironment()).methods.filter(
+          (method) => product.shipMethods.includes(method),
+        )
+      : [];
   const [lead, ...secondary] = product.images;
   const allergens = selectedAllergens(product.allergens);
   const hasFoodColourings =
@@ -286,37 +295,35 @@ export default async function ProductPage({ params }: Params) {
                 </div>
               ) : null}
 
-              <div className="mt-11 flex flex-wrap gap-3">
-                {orderable ? (
-                  <>
-                    <AddToCartButton
-                      product={{
-                        id: product.id,
-                        name: product.name,
-                        slug: product.slug,
-                        categorySlug: product.category.slug,
-                        imagePath: lead?.path ?? null,
-                        portions: product.portions,
-                        basePriceCents: product.basePriceCents,
-                      }}
-                    />
-                    {product.isCustomizable && product.dessertTypeId ? (
-                      <ButtonLink
-                        href={`/order?mode=custom&dessert=${product.dessertTypeId}`}
-                        variant="outline"
-                        size="lg"
-                      >
-                        Персонализирай
-                      </ButtonLink>
-                    ) : null}
-                  </>
-                ) : (
-                  <p className="border-l-2 border-line-strong bg-surface-sunk px-5 py-4 text-[0.9rem] leading-relaxed text-ink-soft">
-                    Този продукт временно не се приема за поръчка. Свържете се с
-                    нас за повече информация.
-                  </p>
-                )}
-              </div>
+              {orderable ? (
+                <ProductPurchase
+                  product={{
+                    id: product.id,
+                    name: product.name,
+                    slug: product.slug,
+                    categorySlug: product.category.slug,
+                    imagePath: lead?.path ?? null,
+                    portions: product.portions,
+                    basePriceCents: product.basePriceCents,
+                  }}
+                  methods={econtMethods}
+                >
+                  {product.isCustomizable && product.dessertTypeId ? (
+                    <ButtonLink
+                      href={`/order?mode=custom&dessert=${product.dessertTypeId}`}
+                      variant="outline"
+                      size="lg"
+                    >
+                      Персонализирай
+                    </ButtonLink>
+                  ) : null}
+                </ProductPurchase>
+              ) : (
+                <p className="mt-11 border-l-2 border-line-strong bg-surface-sunk px-5 py-4 text-[0.9rem] leading-relaxed text-ink-soft">
+                  Този продукт временно не се приема за поръчка. Свържете се с
+                  нас за повече информация.
+                </p>
+              )}
             </div>
           </div>
         </Container>

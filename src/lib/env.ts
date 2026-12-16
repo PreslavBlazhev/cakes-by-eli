@@ -69,7 +69,12 @@ const schema = z.object({
   /** Econt Delivery API. */
   ECONT_ENVIRONMENT: z.enum(["demo", "production"]).default("demo"),
   ECONT_USERNAME: optionalString,
+  /** The integration password from the e-Econt profile, not the login one. */
+  ECONT_API_PASSWORD: optionalString,
+  /** Older name of ECONT_API_PASSWORD; still honoured. */
   ECONT_PASSWORD: optionalString,
+  /** Only an econt.com address is accepted, see src/lib/econt/client.ts. */
+  ECONT_API_BASE_URL: optionalString,
   ECONT_SENDER_NAME: optionalString,
   ECONT_SENDER_PHONE: optionalString,
   ECONT_SENDER_AGENT_NAME: optionalString,
@@ -171,6 +176,11 @@ export function sessionSecret(): Uint8Array {
   return new TextEncoder().encode(raw);
 }
 
+export type EcontSenderEnv = Pick<
+  Env,
+  Extract<keyof Env, `ECONT_SENDER_${string}`>
+>;
+
 /**
  * What is missing for Econt to accept this business as the sender.
  *
@@ -180,7 +190,7 @@ export function sessionSecret(): Uint8Array {
  * neither is a real gap, not something to hide. Whether an office code
  * actually exists is checked against the live nomenclature on the order page.
  */
-export function econtSenderGaps(source: Env = env): string[] {
+export function econtSenderGaps(source: EcontSenderEnv = env): string[] {
   const out: string[] = [];
   if (!source.ECONT_SENDER_NAME || !source.ECONT_SENDER_PHONE) {
     out.push(
@@ -207,7 +217,7 @@ export function econtSenderGaps(source: Env = env): string[] {
 }
 
 /** Configuration gaps the admin UI surfaces instead of failing silently. */
-export function configurationWarnings(): string[] {
+export function configurationWarnings(sender: EcontSenderEnv = env): string[] {
   const out: string[] = [];
   if (!env.ADMIN_EMAIL || !env.ADMIN_PASSWORD) {
     out.push(
@@ -235,12 +245,12 @@ export function configurationWarnings(): string[] {
       "EMAIL_PROVIDER е „smtp“, но SMTP изпращането не е реализирано — използвайте „resend“.",
     );
   }
-  if (!env.ECONT_USERNAME || !env.ECONT_PASSWORD) {
+  if (!env.ECONT_USERNAME || !(env.ECONT_API_PASSWORD || env.ECONT_PASSWORD)) {
     out.push(
-      "ECONT_USERNAME / ECONT_PASSWORD липсват — товарителници не могат да се създават.",
+      "ECONT_USERNAME / ECONT_API_PASSWORD липсват — товарителници не могат да се създават.",
     );
   }
-  for (const gap of econtSenderGaps()) out.push(gap);
+  for (const gap of econtSenderGaps(sender)) out.push(gap);
   if (isProduction && !env.DATABASE_URL) {
     out.push(
       "DATABASE_URL липсва в продукция — вградената PGlite база не е подходяща за реален сайт.",

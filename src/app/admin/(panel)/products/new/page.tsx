@@ -3,6 +3,8 @@ import { ProductForm } from "../ProductForm";
 import { listAllCategories, listDessertTypes } from "@/server/queries/catalog";
 import { listImageLibrary } from "@/server/queries/gallery";
 
+import { ECONT_METHODS } from "@/features/shipping/types";
+
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Нов продукт" };
@@ -51,6 +53,13 @@ export default async function NewProductPage() {
           shipWidthCm: "",
           shipHeightCm: "",
           packageCount: "1",
+          packExtraWeightKg: "",
+          itemLengthCm: "",
+          itemWidthCm: "",
+          itemHeightCm: "",
+          shipSeparately: false,
+          shipCombinable: true,
+          shipMethods: [...ECONT_METHODS],
           sortOrder: "0",
         }}
       />

@@ -1,4 +1,4 @@
-import type { OrderSnapshot } from "./snapshot";
+import type { OrderDelivery, OrderSnapshot } from "./snapshot";
 import { readSnapshot, snapshotTitle } from "./snapshot";
 
 /**
@@ -36,6 +36,11 @@ export type OrderPricingView = {
     label: string;
     eligibleCents: number;
   } | null;
+  /**
+   * Econt delivery, apart from the goods: it is paid to the courier, so it is
+   * never part of totalCents. Null for pickup and for older orders.
+   */
+  delivery: OrderDelivery | null;
 };
 
 type OrderLike = {
@@ -170,6 +175,7 @@ export function orderPricingView(order: OrderLike): OrderPricingView {
       hasUnpricedItems: Boolean(order.hasUnpricedItems),
       isEstimate: false,
       promo,
+      delivery: readSnapshot(order.snapshot)?.pricing?.delivery ?? null,
     };
   }
 
@@ -182,6 +188,7 @@ export function orderPricingView(order: OrderLike): OrderPricingView {
     hasUnpricedItems: order.estimatedPriceCents === null,
     isEstimate: order.priceIsEstimate,
     promo: null,
+    delivery: null,
   };
 }
 
@@ -197,6 +204,7 @@ export function snapshotPricingView(snapshot: OrderSnapshot | null): OrderPricin
       hasUnpricedItems: pricing.hasUnpricedItems,
       isEstimate: false,
       promo: pricing.promo,
+      delivery: pricing.delivery ?? null,
     };
   }
   const estimate = snapshot?.estimatedPriceCents ?? null;
@@ -208,6 +216,7 @@ export function snapshotPricingView(snapshot: OrderSnapshot | null): OrderPricin
     hasUnpricedItems: estimate === null,
     isEstimate: snapshot?.priceIsEstimate ?? true,
     promo: null,
+    delivery: null,
   };
 }
 
@@ -216,8 +225,29 @@ export function discountLabel(promo: NonNullable<OrderPricingView["promo"]>): st
   return `Отстъпка с ${promo.code} (${promo.label || `${promo.percent}%`})`;
 }
 
+/** How delivery reads next to the sums: who pays it and how much. */
+export function deliveryLabel(delivery: OrderDelivery): string {
+  return delivery.paidBy === "receiver"
+    ? "Доставка с Еконт (плаща се на куриера)"
+    : "Доставка с Еконт (за наша сметка)";
+}
+
+/** Goods plus delivery, only when both are known and the customer pays both. */
+export function totalWithDelivery(pricing: OrderPricingView): number | null {
+  const { delivery, totalCents } = pricing;
+  if (!delivery || delivery.paidBy !== "receiver") return null;
+  if (delivery.priceCents === null || totalCents === null) return null;
+  return totalCents + delivery.priceCents;
+}
+
 /** The heading for the final figure, worded for what it is. */
 export function totalLabel(pricing: OrderPricingView): string {
   if (pricing.isEstimate) return "Ориентировъчна цена";
+  // With delivery next to it, „крайна сума“ would be ambiguous.
+  if (pricing.delivery) {
+    return pricing.hasUnpricedItems
+      ? "Сума за продуктите (без тези по уточнение)"
+      : "Сума за продуктите";
+  }
   return pricing.hasUnpricedItems ? "Крайна сума (без продуктите по уточнение)" : "Крайна сума";
 }

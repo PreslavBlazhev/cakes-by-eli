@@ -70,10 +70,18 @@ export type EcontLabelRequest = {
   weight: number;
   shipmentDescription: string;
 
-  sizeUnder65cm?: boolean;
+  orderNumber?: string;
+  sizeUnder60cm?: boolean;
+  shipmentDimensionsL?: number;
+  shipmentDimensionsW?: number;
+  shipmentDimensionsH?: number;
   keepUpright?: boolean;
   holidayDeliveryDay?: string;
-  instructions?: unknown[];
+  instructions?: EcontInstruction[];
+
+  /** „Преглед“ and „Преглед и тест“ — see acceptanceProblems(). */
+  payAfterAccept?: boolean;
+  payAfterTest?: boolean;
 
   paymentSenderMethod?: "cash" | "credit";
   paymentReceiverMethod?: "cash" | "credit";
@@ -84,7 +92,44 @@ export type EcontLabelRequest = {
     cdAmount?: number;
     cdType?: "get" | "give";
     cdCurrency?: string;
+    smsNotification?: boolean;
   };
+};
+
+/** `ReturnInstructionParams` — only what this application sets. */
+export type EcontReturnInstruction = {
+  rejectAction: "return_to_sender" | "return_to_office" | "return_to_address";
+  rejectReturnClient?: EcontClient;
+  rejectReturnAgent?: EcontClient;
+  rejectReturnOfficeCode?: string;
+  rejectReturnAddress?: EcontAddress;
+  rejectOriginalParcelPaySide?: "sender" | "receiver";
+  rejectReturnParcelPaySide?: "sender" | "receiver";
+  executeIfRejectedWithoutReview?: boolean;
+  executeIfNotTaken?: number;
+};
+
+export type EcontInstruction = {
+  type: "take" | "give" | "return";
+  title: string;
+  description?: string;
+  returnInstructionParams?: EcontReturnInstruction;
+};
+
+/** What Econt confirmed for an issued waybill. */
+export type AppliedServices = {
+  sms: boolean;
+  review: boolean;
+  /** Sent as text; Econt has no field that confirms it. */
+  noPalletizeRequested: boolean;
+  payer: "receiver" | "sender";
+  rejectOriginalPaySide: string | null;
+  rejectReturnPaySide: string | null;
+  rejectWithoutReview: boolean;
+  returnIfNotTakenDays: number | null;
+  returnTo: "sender" | "office" | "address";
+  services: { type: string; description: string; priceCents: number | null }[];
+  warnings: string[];
 };
 
 export type EcontShipmentType =
@@ -112,7 +157,14 @@ export type EcontLabelResponse = {
     }[];
     trackingEvents?: unknown[];
     shipmentDescription?: string | null;
+    discountPercent?: number | null;
+    rejectOriginalParcelPaySide?: string | null;
+    rejectReturnParcelPaySide?: string | null;
+    warnings?: string | null;
   } | null;
+  payAfterAcceptIgnored?: string | null;
+  delayedDeliveryWarning?: string | null;
+  delayedRequestWarning?: string | null;
   blockingPaymentURL?: string | null;
   courierRequestID?: number | null;
 };
@@ -128,8 +180,30 @@ export type EcontShipmentStatus = {
   shipmentNumber?: string;
   status?: string;
   shortDeliveryStatus?: string | null;
+  shortDeliveryStatusEn?: string | null;
   expectedDeliveryDate?: number | null;
+  receiverOfficeCode?: string | null;
+  totalPrice?: number | null;
+  currency?: string | null;
+  senderDueAmount?: number | null;
+  receiverDueAmount?: number | null;
+  cdCollectedAmount?: number | null;
+  cdCollectedCurrency?: string | null;
+  cdCollectedTime?: number | string | null;
+  cdPaidAmount?: number | null;
+  cdPaidCurrency?: string | null;
+  cdPaidTime?: number | string | null;
+  deliveryAttemptCount?: number | null;
+  lastProcessedInstruction?: string | null;
+  rejectOriginalParcelPaySide?: string | null;
+  rejectReturnParcelPaySide?: string | null;
+  pdfURL?: string | null;
+  nextShipments?:
+    | { shipmentNumber?: string | number | null; reason?: string | null; pdfURL?: string | null }[]
+    | null;
   trackingEvents?: {
+    officeCode?: string | null;
+    cityName?: string | null;
     destinationDetails?: string;
     destinationType?: string;
     time?: number;

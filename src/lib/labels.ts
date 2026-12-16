@@ -79,12 +79,14 @@ export const FULFILLMENT_LABELS: Record<FulfillmentMethod, string> = {
   PICKUP: "Вземане на място",
   ECONT_OFFICE: "Доставка до офис на Еконт",
   ECONT_ADDRESS: "Доставка до адрес с Еконт",
+  ECONT_APS: "Доставка до Еконтомат",
 };
 
 export const FULFILLMENT_SHORT: Record<FulfillmentMethod, string> = {
   PICKUP: "На място",
   ECONT_OFFICE: "Еконт офис",
   ECONT_ADDRESS: "Еконт адрес",
+  ECONT_APS: "Еконтомат",
 };
 
 export const PREFERRED_CONTACT_LABELS: Record<PreferredContact, string> = {

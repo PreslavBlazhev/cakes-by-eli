@@ -15,6 +15,7 @@ import {
   listPublicCategories,
   listPublicProducts,
 } from "@/server/queries/catalog";
+import { getEcontSettings } from "@/server/queries/econt-settings";
 import { getSettings, getUpcomingExceptions } from "@/server/queries/settings";
 
 export const dynamic = "force-dynamic";
@@ -54,13 +55,14 @@ export default async function OrderPage({ searchParams }: SearchParams) {
     redirect(`/cart?add=${encodeURIComponent(params.product)}`);
   }
 
-  const [settings, products, categories, dessertList, exceptions] =
+  const [settings, products, categories, dessertList, exceptions, econt] =
     await Promise.all([
       getSettings(),
       listPublicProducts(),
       listPublicCategories(),
       listConfigurableDesserts(),
       getUpcomingExceptions(),
+      getEcontSettings(),
     ]);
 
   // Full configurations are shipped up front so switching dessert type is
@@ -129,6 +131,10 @@ export default async function OrderPage({ searchParams }: SearchParams) {
     phone: settings.phone,
     businessName: settings.businessName,
     econtEnabled: econtIsConfigured(),
+    econtMethods: [
+      ...(econt.methodOffice ? (["ECONT_OFFICE"] as const) : []),
+      ...(econt.methodAddress ? (["ECONT_ADDRESS"] as const) : []),
+    ],
     maxFiles: env.UPLOAD_MAX_FILES,
     maxFileMb: env.UPLOAD_MAX_FILE_MB,
     initial: {

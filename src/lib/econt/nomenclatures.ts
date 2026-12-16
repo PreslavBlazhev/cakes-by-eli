@@ -156,6 +156,10 @@ export async function isKnownCityId(cityId: number): Promise<boolean> {
   return (await cityIndex()).ids.has(cityId);
 }
 
+export async function findCity(cityId: number): Promise<CityRecord | null> {
+  return (await cityIndex()).list.find((city) => city.id === cityId) ?? null;
+}
+
 /* ------------------------------------------------------------------ *
  * Offices
  * ------------------------------------------------------------------ */
@@ -208,6 +212,22 @@ export async function getOffices(): Promise<OfficeRecord[]> {
   });
   inFlight.offices = started;
   return started;
+}
+
+export async function findOffice(code: string): Promise<OfficeRecord | null> {
+  return (await getOffices()).find((office) => office.code === code) ?? null;
+}
+
+/** Any office (or parcel locker) in the city, for an estimate before one is picked. */
+export async function anyOfficeIn(
+  cityId: number,
+  automated: boolean,
+): Promise<OfficeRecord | null> {
+  return (
+    (await getOffices()).find(
+      (office) => office.cityId === cityId && office.isAutomated === automated,
+    ) ?? null
+  );
 }
 
 /* ------------------------------------------------------------------ *
@@ -354,6 +374,8 @@ export async function searchOffices(
   query: string,
   cityId?: number,
   limit = 30,
+  /** Only parcel lockers, or only staffed offices; undefined = both. */
+  automated?: boolean,
 ): Promise<OfficeOption[]> {
   const offices = await getOffices();
   const needle = query.trim().toLowerCase();
@@ -361,6 +383,7 @@ export async function searchOffices(
   const matches: OfficeOption[] = [];
   for (const office of offices) {
     if (cityId && office.cityId !== cityId) continue;
+    if (automated !== undefined && office.isAutomated !== automated) continue;
 
     if (needle.length === 0) {
       if (!cityId) continue;

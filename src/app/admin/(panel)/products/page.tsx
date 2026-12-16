@@ -27,6 +27,7 @@ import {
   readProductFilters,
 } from "@/lib/product-filters";
 import { listAdminProducts, listAllCategories } from "@/server/queries/catalog";
+import { missingProductData } from "@/features/shipping/packing";
 import { ProductFilters } from "./ProductFilters";
 
 export const dynamic = "force-dynamic";
@@ -183,6 +184,9 @@ export default async function AdminProductsPage({ searchParams }: Props) {
                     ) : null}
                     {product.shippingAllowed ? (
                       <Badge tone="sage">Еконт</Badge>
+                    ) : null}
+                    {product.shippingAllowed && missingProductData(product).length > 0 ? (
+                      <Badge tone="warning">Еконт: липсват тегло или размери</Badge>
                     ) : null}
                     {product.isDemo ? <Badge tone="warning">Демо</Badge> : null}
                   </span>

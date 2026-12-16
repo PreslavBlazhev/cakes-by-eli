@@ -42,14 +42,21 @@ export function AddToCartButton({
   product,
   variant = "full",
   className,
+  quantity: controlled,
+  onQuantityChange,
 }: {
   product: CartProductSummary;
   variant?: "full" | "link" | "compact";
   className?: string;
+  /** Lets the page follow the quantity, e.g. to price its delivery. */
+  quantity?: number;
+  onQuantityChange?: (quantity: number) => void;
 }) {
   const toast = useToast();
   const cart = useCart();
-  const [quantity, setQuantity] = useState(1);
+  const [ownQuantity, setOwnQuantity] = useState(1);
+  const quantity = controlled ?? ownQuantity;
+  const setQuantity = onQuantityChange ?? setOwnQuantity;
   const [justAdded, setJustAdded] = useState(false);
   const inCart =
     cart.lines.find((line) => line.productId === product.id)?.quantity ?? 0;

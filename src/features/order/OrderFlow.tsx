@@ -228,13 +228,13 @@ export function OrderFlow({ data }: { data: OrderFlowData }) {
     if (mode === "catalog" && product) {
       const list: FulfillmentMethod[] = [];
       if (product.pickupAllowed) list.push("PICKUP");
-      if (product.shippingAllowed) list.push("ECONT_OFFICE", "ECONT_ADDRESS");
+      if (product.shippingAllowed) list.push(...data.econtMethods);
       return list.length > 0 ? list : ["PICKUP"];
     }
     // Custom desserts are quoted individually; the owner confirms shipping
     // suitability, so both routes stay open here.
-    return ["PICKUP", "ECONT_OFFICE", "ECONT_ADDRESS"];
-  }, [mode, product]);
+    return ["PICKUP", ...data.econtMethods];
+  }, [mode, product, data.econtMethods]);
 
   // Which methods are offered depends on the chosen product, so the effective
   // method is derived rather than stored — it can never go stale.
@@ -285,7 +285,7 @@ export function OrderFlow({ data }: { data: OrderFlowData }) {
       if (
         fulfillmentMethod === "ECONT_ADDRESS" &&
         !(shipping.street && shipping.streetNum) &&
-        !shipping.other
+        !(shipping.other || shipping.block)
       ) {
         next["shipping.street"] =
           "Посочете улица и номер или попълнете допълнително описание.";

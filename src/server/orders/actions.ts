@@ -10,6 +10,7 @@ import { isDateBlockedForOrders } from "@/lib/schedule";
 import { keyFromUrl, storage, storeUploadedImage } from "@/lib/storage";
 import type { StoredFile } from "@/lib/storage";
 import { orderPayloadSchema } from "@/lib/validation";
+import { getEcontSettings } from "@/server/queries/econt-settings";
 import { getDessertConfigById } from "@/server/queries/configurator";
 import { getUpcomingExceptions } from "@/server/queries/settings";
 import { createOrder } from "./service";
@@ -98,6 +99,18 @@ export async function submitOrder(
       message: "Избраният вид десерт вече не е достъпен.",
       fieldErrors: { dessertTypeId: "Моля, изберете друг вид." },
     };
+  }
+
+  /* -------------------------------------------------- Delivery method */
+
+  if (payload.fulfillmentMethod !== "PICKUP") {
+    const econt = await getEcontSettings();
+    const offered =
+      payload.fulfillmentMethod === "ECONT_OFFICE" ? econt.methodOffice : econt.methodAddress;
+    if (!offered) {
+      const message = "Този начин на доставка не се предлага в момента.";
+      return { status: "error", message, fieldErrors: { fulfillmentMethod: message } };
+    }
   }
 
   /* ------------------------------------------------ Blocked date check */
